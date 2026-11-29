@@ -106,7 +106,13 @@ function EmployeeForm({ u, people, depts, onClose, onSaved }: { u: any; people: 
           <option value="employee">Employee</option><option value="manager">Manager</option>{me?.role === 'owner' && <option value="owner">Owner</option>}
         </select></Field>
         <Field label="Department"><select value={f.department_id} onChange={(e) => set('department_id', e.target.value)}><option value="">—</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-        <Field label="Reports to"><Select value={f.manager_id} onChange={(v) => set('manager_id', v)} options={people.filter((p) => p.id !== u.id && p.role !== 'employee')} /></Field>
+        <Field label="Reports to (manager)">
+          <Select value={f.manager_id} onChange={(v) => set('manager_id', v)} placeholder="— nobody —"
+            options={people.filter((p) => p.id !== u.id && +p.is_active !== 0)
+              .sort((a, b) => (a.role === 'employee' ? 1 : 0) - (b.role === 'employee' ? 1 : 0) || String(a.name).localeCompare(String(b.name)))
+              .map((p) => ({ id: p.id, name: p.role === 'employee' ? p.name : `${p.name} (${p.role === 'owner' ? 'Admin' : 'Manager'})`, sub: [p.designation, p.department_name].filter(Boolean).join(' · ') }))} />
+          {(() => { const m = people.find((p) => String(p.id) === String(f.manager_id)); return m && m.role === 'employee' ? <small className="muted">{m.name} will become a <b>Manager</b> so they can see and approve this person's work.</small> : null; })()}
+        </Field>
         <Field label="Backup / deputy (approves & covers when away)"><Select value={f.deputy_id} onChange={(v) => set('deputy_id', v)} options={people.filter((p) => p.id !== u.id)} /></Field>
         <Field label="Joined on"><DateInput value={f.joined_on} onChange={(e) => set('joined_on', e.target.value)} /></Field>
         {f.role === 'employee' && <Field label="Showroom role (what they can do)"><select value={f.erp_role_id} onChange={(e) => set('erp_role_id', e.target.value)}><option value="">— none (app tasks & attendance only) —</option>{(meta?.erp_roles ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>}

@@ -36,6 +36,7 @@ final class EmployeeController extends Controller
             $data['pin_hash'] = password_hash((string) $pin, PASSWORD_DEFAULT); $data['pin_fails'] = 0; $data['pin_locked_until'] = null;
         }
         $id = Db::insert('users', $data + ['company_id' => $this->cid]);
+        $this->promoteManager($data['manager_id'] ?? null);
         return $this->one($id);
     }
 
@@ -54,6 +55,7 @@ final class EmployeeController extends Controller
             $data['pin_hash'] = password_hash((string) $pin, PASSWORD_DEFAULT); $data['pin_fails'] = 0; $data['pin_locked_until'] = null;
         }
         Db::update('users', $id, $data, $this->cid);
+        $this->promoteManager($data['manager_id'] ?? null);
         return $this->one($id);
     }
 
@@ -74,6 +76,12 @@ final class EmployeeController extends Controller
             $out[] = ['id' => (int) $u['id'], 'name' => trim($u['name']), 'mobile' => $u['mobile'], 'pin' => $pin];
         }
         return $out;
+    }
+
+    /** Whoever someone reports to must be able to see their work: an 'employee' picked as a manager becomes 'manager'. */
+    private function promoteManager(?int $managerId): void
+    {
+        if ($managerId) Db::exec("UPDATE users SET role = 'manager' WHERE id = ? AND company_id = ? AND role = 'employee'", [$managerId, $this->cid]);
     }
 
     private function clean(array $d): array
