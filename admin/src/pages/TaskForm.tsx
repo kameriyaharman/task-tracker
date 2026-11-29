@@ -1,3 +1,4 @@
+import { dmy } from '../format';
 import { DateInput } from '../dateinput';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
@@ -45,6 +46,8 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
     proof: (task?.proof_type ?? '').split(',').filter(Boolean) as string[],
   });
   const [assignees, setAssignees] = useState<string[]>(task ? [String(task.assigned_to)] : []);
+  const [until, setUntil] = useState('');
+  const [times, setTimes] = useState('');
   const [repeat, setRepeat] = useState({ frequency: 'none', weekdays: [1, 2, 3, 4, 5, 6] as number[], month_day: 1, starts_on: '', ends_on: '', start_time: '', due_time: '18:00' });
   const [steps, setSteps] = useState<Step[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -280,10 +283,35 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
             </F>
           )}
           <div className="grid g2">
-            <F label="Time — from"><input type="time" value={repeat.start_time} onChange={(e) => setRepeat({ ...repeat, start_time: e.target.value })} /></F>
+            <F label="Time — from"><input type="time" value={repeat.start_time} onChange={(e) => {
+              const s = e.target.value;
+              // keep "to" after "from": push it to 1 hour later if needed
+              const bump = s && (!repeat.due_time || repeat.due_time <= s) ? (() => { const [h, m] = s.split(':').map(Number); return h >= 23 ? '23:59' : `${String(h + 1).padStart(2, '0')}:${String(m).padStart(2, '0')}`; })() : repeat.due_time;
+              setRepeat({ ...repeat, start_time: s, due_time: bump });
+            }} /></F>
             <F label="Time — to (due)"><input type="time" value={repeat.due_time} onChange={(e) => setRepeat({ ...repeat, due_time: e.target.value })} /></F>
             <F label="Start date"><DateInput value={repeat.starts_on} onChange={(e) => setRepeat({ ...repeat, starts_on: e.target.value })} /></F>
-            <F label="End date (optional)"><DateInput value={repeat.ends_on} onChange={(e) => setRepeat({ ...repeat, ends_on: e.target.value })} /></F>
+            <F label="End date (optional)"><DateInput value={repeat.ends_on} onChange={(e) => { setUntil(''); setRepeat({ ...repeat, ends_on: e.target.value }); }} /></F>
+          </div>
+          <div className="field"><span>Repeat until</span>
+            <div className="chips" style={{ marginBottom: 4 }}>
+              {[['never', 'Never ends'], ['w4', '4 weeks'], ['w6', '6 weeks'], ['w8', '8 weeks'], ['m1', '1 month'], ['m2', '2 months'], ['m3', '3 months'], ['m6', '6 months']].map(([k, l]) => (
+                <span key={k} className={`chip ${until === k || (k === 'never' && !repeat.ends_on && !until) ? 'on' : ''}`} onClick={() => {
+                  setUntil(k);
+                  if (k === 'never') { setRepeat({ ...repeat, ends_on: '' }); return; }
+                  const d = new Date(`${repeat.starts_on || sqlToday()}T00:00`);
+                  if (k[0] === 'w') d.setDate(d.getDate() + 7 * +k.slice(1) - 1); else { d.setMonth(d.getMonth() + +k.slice(1)); d.setDate(d.getDate() - 1); }
+                  setRepeat({ ...repeat, ends_on: ymdOf(d) });
+                }}>{l}</span>
+              ))}
+              <span className="chip" style={{ cursor: 'default' }}>
+                After <input type="number" min={1} max={366} value={times} onChange={(e) => {
+                  const n = Math.max(0, Math.min(366, +e.target.value || 0)); setTimes(e.target.value); setUntil('times');
+                  if (n > 0) { const end = nthOccurrence(repeat, n); if (end) setRepeat({ ...repeat, ends_on: end }); }
+                }} style={{ width: 54, padding: '2px 6px', margin: '0 4px', border: '1px solid var(--line)', borderRadius: 6 }} /> times
+              </span>
+            </div>
+            <small className="muted">{repeat.ends_on ? `Last one on ${dmy(repeat.ends_on)}${until === 'times' && +times > 0 ? ` · ${times} times in all` : ''}` : 'Keeps repeating until you stop it.'}</small>
           </div>
           {errors.repeat && <small className="field-err">{errors.repeat}</small>}
         </div>
@@ -326,4 +354,20 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
       </button>
     </Drawer>
   );
+}
+
+const ymdOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const sqlToday = () => ymdOf(new Date());
+/** date (YYYY-MM-DD) of the n-th time a repeat rule fires, counting from its start date */
+function nthOccurrence(r: { frequency: string; weekdays: number[]; month_day: number; starts_on: string }, n: number): string | null {
+  const d = new Date(`${r.starts_on || sqlToday()}T00:00`);
+  let count = 0;
+  for (let i = 0; i < 3700; i++) {
+    const wd = d.getDay() === 0 ? 7 : d.getDay();
+    const hit = r.frequency === 'monthly' ? d.getDate() === r.month_day
+      : r.frequency === 'weekly' || r.frequency === 'daily' ? (r.weekdays.length ? r.weekdays.includes(wd) : true) : true;
+    if (hit && ++count === n) return ymdOf(d);
+    d.setDate(d.getDate() + 1);
+  }
+  return null;
 }

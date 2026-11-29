@@ -56,17 +56,14 @@ export default function Layout() {
 /** Page header with search, primary action, notifications and avatar — matches the design's top bar. */
 export function Topbar({ title, action, search, onSearch }: { title: string; action?: ReactNode; search?: string; onSearch?: (q: string) => void }) {
   const { me } = useAuth();
-  const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const n = useApi<{ items: any[]; unread: number }>('/notifications');
   return (
     <div className="topbar">
       <h1>{title}</h1>
-      <input
-        className="search" placeholder="Search tasks, people…" value={search ?? ''}
-        onChange={(e) => (onSearch ? onSearch(e.target.value) : undefined)}
-        onKeyDown={(e) => { if (!onSearch && e.key === 'Enter') nav(`/tasks?q=${encodeURIComponent((e.target as HTMLInputElement).value)}`); }}
-      />
+      {onSearch
+        ? <input className="search" placeholder="Search tasks, people…" value={search ?? ''} onChange={(e) => onSearch(e.target.value)} />
+        : <GlobalSearch />}
       {action}
       <div className="bell" onClick={() => setOpen(true)}>
         <Icon name="bell" />
@@ -82,6 +79,34 @@ export function Topbar({ title, action, search, onSearch }: { title: string; act
             </div>
           )) : <div className="empty">You're all caught up</div>}
         </Drawer>
+      )}
+    </div>
+  );
+}
+
+/** Search box on pages without their own search: shows matching people and tasks as you type. */
+function GlobalSearch() {
+  const nav = useNavigate();
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const people = useApi<any[]>('/employees');
+  const s = q.trim().toLowerCase();
+  const hits = s ? (people.data ?? []).filter((p) => `${p.name} ${p.designation ?? ''} ${p.department_name ?? ''}`.toLowerCase().includes(s)).slice(0, 6) : [];
+  const goTasks = () => { if (s) { setOpen(false); nav(`/tasks?q=${encodeURIComponent(q.trim())}`); } };
+  return (
+    <div style={{ position: 'relative' }}>
+      <input className="search" placeholder="Search tasks, people…" value={q}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => { if (e.key === 'Enter') goTasks(); if (e.key === 'Escape') setOpen(false); }} />
+      {open && s && (
+        <div className="pop-list" style={{ minWidth: 280 }}>
+          <div className="pop-item" onMouseDown={goTasks}>🔎 Tasks with “{q.trim()}”</div>
+          {hits.map((p) => (
+            <div key={p.id} className="pop-item" onMouseDown={() => { setOpen(false); nav(`/employees?open=${p.id}`); }}>
+              <span>👤 {p.name}</span><span className="muted">{[p.designation, p.department_name].filter(Boolean).join(' · ')}</span>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

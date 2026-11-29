@@ -12,11 +12,17 @@ export const dmyt = (s?: string | Date | null) => {
 };
 /** 'DD-MM-YYYY' (or D-M-YYYY, / or .) -> 'YYYY-MM-DD'; '' if not a date */
 export const ymd = (s: string) => {
-  const m = s.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  const now = new Date();
+  let x = s.trim();
+  // only digits: 5 → 5th of this month, 0512 → 05-12, 05122026 → 05-12-2026
+  if (/^\d{1,8}$/.test(x)) x = x.length <= 2 ? x : x.length <= 4 ? `${x.slice(0, 2)}-${x.slice(2)}` : `${x.slice(0, 2)}-${x.slice(2, 4)}-${x.slice(4)}`;
+  const m = x.match(/^(\d{1,2})(?:[-/. ](\d{1,2}))?(?:[-/. ](\d{2,4}))?$/);
   if (!m) return '';
-  const y = m[3].length === 2 ? `20${m[3]}` : m[3];
-  const d = new Date(+y, +m[2] - 1, +m[1]);
-  return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? `${y}-${p2(+m[2])}-${p2(+m[1])}` : '';
+  const day = +m[1], mon = m[2] ? +m[2] : now.getMonth() + 1;
+  const y = m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : String(now.getFullYear());
+  if (y.length !== 4) return '';
+  const d = new Date(+y, mon - 1, day);
+  return d.getDate() === day && d.getMonth() === mon - 1 ? `${y}-${p2(mon)}-${p2(day)}` : '';
 };
 
 export const parseDate = (s?: string | null) => (s ? new Date(s.replace(' ', 'T')) : null);

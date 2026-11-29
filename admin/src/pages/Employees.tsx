@@ -1,7 +1,8 @@
+import { useSearchParams } from 'react-router-dom';
 import { dmy } from '../format';
 import { DateInput } from '../dateinput';
 import { Select } from '../erp/common';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Topbar } from '../Layout';
@@ -16,6 +17,12 @@ export default function Employees() {
   const { data, error, reload } = useApi<any[]>('/employees', { q, include_inactive: inactive ? 1 : '' });
   const depts = useApi<any[]>('/departments');
   const [edit, setEdit] = useState<any | null>(null);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const id = params.get('open');
+    const u = id && data?.find((x: any) => String(x.id) === id);
+    if (u) { setEdit(u); params.delete('open'); setParams(params, { replace: true }); }
+  }, [params, data]); // eslint-disable-line
   const [deptForm, setDeptForm] = useState(false);
   const [pins, setPins] = useState(false);
 
