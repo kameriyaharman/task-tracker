@@ -153,7 +153,7 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
 
       <F label="Task *" error={errors.title}>
         <div className="row" style={{ gap: 6, alignItems: 'stretch' }}>
-          <input style={{ flex: 1 }} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Collect bill from UltraTech dealer" autoFocus />
+          <input className="task-title" style={{ flex: 1 }} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Collect bill from UltraTech dealer" autoFocus />
           {!task && (
             <button type="button" className={`btn sm ${voice.recording ? 'danger' : 'ghost'}`} title="Record a voice note (explain in Hindi)" onClick={() => (voice.recording ? voice.stop() : voice.start())}>
               <Icon name="mic" size={14} /> {voice.recording ? `Stop ${mmss(voice.secs)}` : 'Voice'}
@@ -168,7 +168,7 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
         </div>
       )}
 
-      <F label="Details (optional)"><textarea rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} /></F>
+      <F label="Details (optional)"><textarea className="task-desc" rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} /></F>
 
       {/* Checklist sits right under the task — each step can go to a different person, done in order */}
       <div className="field">
