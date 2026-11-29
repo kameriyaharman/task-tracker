@@ -62,6 +62,8 @@ function GoalForm({ goal, parents, onClose, onSaved }: { goal: any; parents: any
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string, v: unknown) => setF((s) => ({ ...s, [k]: v }));
   const save = async () => {
+    const missing = [!String(f.title).trim() && 'title', f.measure === 'manual' && !(+f.target_value > 0) && 'target_value'].filter(Boolean);
+    if (missing.length) { setErr(null); setTimeout(() => setErr(`Missing fields: ${missing.join(', ')}`)); return; }
     try {
       const body = { ...f, department_id: f.department_id || null, parent_id: f.parent_id || null, owner_id: f.owner_id || null, start_date: f.start_date || null, end_date: f.end_date || null };
       if (goal.id) await api(`/goals/${goal.id}`, { method: 'PATCH', body }); else await api('/goals', { body });
@@ -71,21 +73,26 @@ function GoalForm({ goal, parents, onClose, onSaved }: { goal: any; parents: any
   return (
     <Drawer title={goal.id ? 'Edit goal' : 'New goal'} onClose={onClose}>
       <ErrorBox msg={err} />
-      <Field label="Goal"><input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Close 40 deals" /></Field>
+      <Field label="Goal" name="title"><input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Close 40 deals" /></Field>
       <div className="grid g2">
         <Field label="Scope"><select value={f.scope} onChange={(e) => set('scope', e.target.value)}><option value="company">Company</option><option value="department">Department</option></select></Field>
         <Field label="Department"><select value={f.department_id} onChange={(e) => set('department_id', e.target.value)}><option value="">All</option>{depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
         <Field label="How progress is counted"><select value={f.measure} onChange={(e) => set('measure', e.target.value)}><option value="manual">By hand (update)</option><option value="tasks">From linked tasks</option></select></Field>
-        <Field label="Owner (who updates it)"><Select value={f.owner_id} onChange={(v) => set('owner_id', v)} options={people.data ?? []} /></Field>
-        {f.measure === 'manual' && <Field label="Target (number to reach)"><input type="number" value={f.target_value} onChange={(e) => set('target_value', e.target.value)} /></Field>}
+        <Field label={f.measure === 'tasks' ? 'Owner (responsible for this goal)' : 'Owner (who updates progress)'}>
+          <Select value={f.owner_id} onChange={(v) => set('owner_id', v)} options={people.data ?? []} />
+          <small className="muted">{f.measure === 'tasks'
+            ? 'Progress fills by itself as linked tasks are completed, so nobody has to type it. The owner is simply the person answerable for this goal (their name shows on the goal).'
+            : 'The owner adds what was achieved (e.g. +3 dealerships) with "Update progress".'}</small>
+        </Field>
+        {f.measure === 'manual' && <Field label="Target (number to reach)" name="target_value"><input type="number" value={f.target_value} onChange={(e) => set('target_value', e.target.value)} /></Field>}
         {f.measure === 'manual' && <Field label="Achieved so far"><input type="number" value={f.current_value} onChange={(e) => set('current_value', e.target.value)} /></Field>}
         <Field label="Start date"><DateInput value={f.start_date} onChange={(e) => set('start_date', e.target.value)} /></Field>
         <Field label="End date"><DateInput value={f.end_date} onChange={(e) => set('end_date', e.target.value)} /></Field>
         <Field label="Unit (₹, deals, %…)"><input value={f.unit} onChange={(e) => set('unit', e.target.value)} /></Field>
         <Field label="Period"><input value={f.period_label} onChange={(e) => set('period_label', e.target.value)} placeholder="Q4 (Oct–Dec)" /></Field>
-        <Field label="Status"><select value={f.status} onChange={(e) => set('status', e.target.value)}><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="behind">Behind</option><option value="done">Done</option></select></Field>
         <Field label="Part of"><select value={f.parent_id} onChange={(e) => set('parent_id', e.target.value)}><option value="">—</option>{parents.filter((p) => p.id !== goal.id).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></Field>
       </div>
+      <p className="muted" style={{ marginTop: -4 }}>Status is automatic: <b>Done</b> at 100%. With a start and end date, progress is compared with where it should be by today: <b>On track</b> (on time), <b>At risk</b> (a little behind), <b>Behind</b> (well behind).</p>
       {goal.id && f.measure === 'manual' && (
         <div className="card" style={{ padding: 12, marginBottom: 12 }}>
           <h3>Update progress</h3>

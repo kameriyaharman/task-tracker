@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { overdueLabel } from './format';
 
 const paths: Record<string, string> = {
@@ -116,7 +116,32 @@ export function Drawer({ title, onClose, children, modal, wide }: { title: React
 }
 
 export const Loading = () => <div className="empty">Loading…</div>;
-export const ErrorBox = ({ msg }: { msg: string | null }) => (msg ? <div className="error">{msg}</div> : null);
+/**
+ * Error banner. For "Missing fields: a, b" it also finds those fields (Field name="a"),
+ * marks them red, puts the cursor in the first one and shows their labels instead of code names.
+ */
+export function ErrorBox({ msg }: { msg: string | null }) {
+  const [nice, setNice] = useState<string | null>(msg);
+  useEffect(() => {
+    setNice(msg);
+    const m = msg?.match(/Missing fields?:\s*(.+)$/i);
+    if (!m) return;
+    const names = m[1].split(/[,\s]+/).filter(Boolean);
+    const found = names.map((n) => document.querySelector<HTMLElement>(`[data-field="${n}"]`)).filter(Boolean) as HTMLElement[];
+    if (!found.length) return;
+    found.forEach((el) => {
+      el.classList.add('invalid');
+      const clear = () => { el.classList.remove('invalid'); el.removeEventListener('input', clear); el.removeEventListener('change', clear); };
+      el.addEventListener('input', clear); el.addEventListener('change', clear);
+    });
+    const labels = found.map((el) => el.querySelector(':scope > span')?.textContent?.trim()).filter(Boolean);
+    if (labels.length) setNice(`Please fill: ${labels.join(', ')}`);
+    const first = found[0].querySelector<HTMLElement>('input, select, textarea');
+    found[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => first?.focus(), 250);
+  }, [msg]);
+  return nice ? <div className="error">{nice}</div> : null;
+}
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
 
 export function Bar({ pct }: { pct: number }) {
@@ -139,6 +164,6 @@ export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>,
   );
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}</label>;
+export function Field({ label, children, name }: { label: string; children: ReactNode; name?: string }) {
+  return <label className="field" data-field={name}><span>{label}</span>{children}</label>;
 }

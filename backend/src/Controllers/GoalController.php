@@ -25,12 +25,17 @@ final class GoalController extends Controller
             }
             $g['progress_pct'] = $g['target_value'] > 0 ? (int) min(100, round($g['current_value'] * 100 / $g['target_value'])) : 0;
             // expected progress by today (straight line between start and end date) → on track / at risk / behind
+            // status is automatic: Done at 100%; with start+end dates it compares progress to where it should be by today
             $g['expected_pct'] = null;
-            if ($g['start_date'] && $g['end_date'] && $g['status'] !== 'done') {
+            if ($g['progress_pct'] >= 100) {
+                $g['status'] = 'done';
+            } elseif ($g['start_date'] && $g['end_date']) {
                 $span = max(1, strtotime($g['end_date']) - strtotime($g['start_date']));
                 $g['expected_pct'] = (int) max(0, min(100, round((time() - strtotime($g['start_date'])) * 100 / $span)));
                 $gap = $g['expected_pct'] - $g['progress_pct'];
-                $g['status'] = $g['progress_pct'] >= 100 ? 'done' : ($gap <= 5 ? 'on_track' : ($gap <= 20 ? 'at_risk' : 'behind'));
+                $g['status'] = $gap <= 5 ? 'on_track' : ($gap <= 20 ? 'at_risk' : 'behind');
+            } else {
+                $g['status'] = 'on_track';
             }
             $g['updates'] = Db::all('SELECT gu.added, gu.new_value, gu.note, gu.created_at, u.name AS user_name FROM goal_updates gu JOIN users u ON u.id = gu.user_id WHERE gu.goal_id = ? ORDER BY gu.id DESC LIMIT 5', [$g['id']]);
             $g['scope_label'] = $g['scope'] === 'company' ? 'Company' : ($g['department_name'] ? $g['department_name'] . ' team' : 'All departments');
