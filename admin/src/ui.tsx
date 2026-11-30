@@ -1,4 +1,4 @@
-import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { overdueLabel } from './format';
 
 const paths: Record<string, string> = {
@@ -102,12 +102,19 @@ export function TaskStatus({ t }: { t: { display_status: string; overdue_minutes
 export const Pri = ({ p }: { p: string }) => <span className={`pri ${p}`}>{p === 'urgent' ? '⚡ ' : ''}{p[0].toUpperCase() + p.slice(1)}</span>;
 
 export function Drawer({ title, onClose, children, modal, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; modal?: boolean; wide?: boolean }) {
+  // once something is typed, a stray tap outside (touch screens!) must not throw the work away
+  const dirty = useRef(false);
+  const tryClose = (byClickOutside: boolean) => {
+    if (dirty.current && byClickOutside) return; // ignore taps outside a form that has been filled in
+    if (dirty.current && !window.confirm('Close this? What you typed here will be lost (new tasks are kept as a draft).')) return;
+    onClose();
+  };
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={modal ? 'modal-c' : `drawer${wide ? ' wide' : ''}`}>
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && tryClose(true)}>
+      <div className={modal ? 'modal-c' : `drawer${wide ? ' wide' : ''}`} onInput={() => { dirty.current = true; }} onChange={() => { dirty.current = true; }}>
         <h2>
           {title}
-          <button className="x" onClick={onClose} aria-label="Close">×</button>
+          <button className="x" onClick={() => tryClose(false)} aria-label="Close">×</button>
         </h2>
         {children}
       </div>

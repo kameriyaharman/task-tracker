@@ -61,6 +61,30 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
   const [dueTouched, setDueTouched] = useState(!!task);
   const set = (k: string, v: unknown) => { setF((s) => ({ ...s, [k]: v })); setErrors((e) => ({ ...e, [k]: '' })); };
 
+  // New task: keep a draft in this browser, so closing the drawer by mistake loses nothing
+  const DRAFT = `taskDraft:${me?.id ?? ''}`;
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (task) return;
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+      if (d && (d.f?.title || d.f?.description || d.steps?.length)) {
+        setF((s) => ({ ...s, ...d.f })); setAssignees(d.assignees ?? []); setSteps(d.steps ?? []); if (d.repeat) setRepeat(d.repeat);
+        setEmergency(!!d.emergency); setDueTouched(true); setRestored(true);
+      }
+    } catch { /* storage blocked */ }
+  }, []); // eslint-disable-line
+  useEffect(() => {
+    if (task) return;
+    const id = setTimeout(() => {
+      try {
+        if (f.title || f.description || steps.some((s) => s.label)) localStorage.setItem(DRAFT, JSON.stringify({ f, assignees, steps, repeat, emergency }));
+      } catch { /* storage blocked */ }
+    }, 400);
+    return () => clearTimeout(id);
+  }, [f, assignees, steps, repeat, emergency]); // eslint-disable-line
+  const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch { /* */ } };
+
   // default due window from settings (4 h unless changed)
   useEffect(() => { if (!dueTouched && defaults.data) setF((s) => ({ ...s, due_at: plusHours(defaults.data!.default_due_hours) })); }, [defaults.data]); // eslint-disable-line
 
@@ -130,6 +154,7 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
           await api('/task-templates', { body: { code: tplCode, title: body.title, description: body.description, department_id: body.department_id, priority: body.priority, proof_type: body.proof_type, checklist } }).catch(() => {});
         }
       }
+      dropDraft();
       onSaved();
     } catch (e) {
       setErr((e as Error).message);
@@ -143,6 +168,10 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
 
   return (
     <Drawer title={task ? 'Edit task' : 'Delegate a task'} onClose={onClose}>
+      {restored && <div className="lock-note" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+        <span>📝 Your unsaved task was brought back (attachments and voice note have to be added again).</span>
+        <button type="button" className="link" onClick={() => { dropDraft(); window.location.reload(); }}>Start fresh</button>
+      </div>}
       <ErrorBox msg={err} />
 
       {!task && !!templates.data?.length && (
@@ -182,8 +211,8 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
             <input className="input" value={s.label} placeholder={i === 0 ? 'Collect the bill' : i === 1 ? 'Bill received' : 'Entry in Tally'} onChange={(e) => setStep(i, 'label', e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSteps([...steps, { label: '', assigned_to: '' }]); } }} autoFocus={i === steps.length - 1 && !s.label} />
             <select className="input" value={s.assigned_to} onChange={(e) => setStep(i, 'assigned_to', e.target.value)} title="Who does this step">
-              <option value="">Same person</option>
               {people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value="">{assignees.length === 1 ? `${nameOf(assignees[0])} (task's person)` : assignees.length > 1 ? "Each task's own person" : "Task's person (chosen below)"}</option>
             </select>
             <button type="button" className="link" onClick={() => setSteps(steps.filter((_, j) => j !== i))} title="Remove">✕</button>
           </div>
