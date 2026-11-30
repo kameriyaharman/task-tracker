@@ -391,3 +391,45 @@ tr.urgent-row:hover td { background: #9A1515 !important; }
 tr.urgent-row .badge, .bcard.urgent-row .badge, tr.urgent-row .pri, .bcard.urgent-row .pri { background: rgba(255,255,255,.18) !important; border-color: rgba(255,255,255,.5) !important; }
 tr.urgent-row .avatar, .bcard.urgent-row .avatar { box-shadow: 0 0 0 2px #fff; }
 .urgent-banner { background: #B71C1C; color: #fff; font-weight: 800; font-size: 17px; padding: 12px 14px; border-radius: 12px; letter-spacing: .02em; }
+
+/* ───────── Tally-style tax invoice (print) ───────── */
+.inv-page { background: #e9e5df; min-height: 100vh; padding: 20px 0; }
+.inv-bar { max-width: 210mm; margin: 0 auto 10px; display: flex; gap: 8px; justify-content: flex-end; }
+.inv-sheet { width: 200mm; margin: 0 auto; background: #fff; color: #000; padding: 6mm; font: 11px/1.35 Arial, Helvetica, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.15); }
+.inv-sheet b { font-weight: 700; }
+.inv-title { text-align: center; font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+.inv-sheet table { width: 100%; border-collapse: collapse; }
+.inv-grid td { border: 1px solid #000; vertical-align: top; padding: 2px 4px; }
+.inv-lbl { font-size: 9.5px; color: #222; }
+.inv-co .inv-coname { font-size: 13px; display: block; }
+.inv-co { width: 52%; }
+.inv-party { line-height: 1.35; }
+.inv-k { display: inline-block; min-width: 78px; }
+.inv-items { margin-top: -1px; }
+.inv-items th { border: 1px solid #000; font-weight: 400; font-size: 10px; padding: 2px 3px; text-align: center; }
+.inv-items td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 2px 4px; vertical-align: top; }
+.inv-items .inv-line td { padding-top: 4px; }
+.inv-items .inv-fill td { height: 40px; }
+.inv-items .inv-total td { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 4px; }
+.inv-items .inv-topline { border-top: 1px solid #000; }
+.inv-sheet .r { text-align: right; }
+.inv-sheet .c { text-align: center; }
+.inv-sheet .between2 { display: flex; justify-content: space-between; gap: 8px; }
+.inv-hsn { margin-top: -1px; }
+.inv-hsn th, .inv-hsn td { border: 1px solid #000; padding: 2px 4px; font-size: 10px; }
+.inv-hsn th { font-weight: 400; }
+.inv-words { border: 1px solid #000; border-top: 0; padding: 3px 4px; }
+.inv-foot td { border-top: 0 !important; }
+.inv-scan { display: flex; gap: 10px; align-items: flex-start; }
+.inv-scan img { width: 30mm; height: 30mm; display: block; }
+.inv-sign { text-align: right; margin-top: 10px; }
+.inv-signline { margin-top: 28px; }
+.inv-juris { text-align: center; font-size: 10px; margin-top: 4px; }
+@media print {
+  @page { size: A4; margin: 6mm; }
+  body * { visibility: hidden; }
+  .inv-sheet, .inv-sheet * { visibility: visible; }
+  .inv-page { background: none; padding: 0; }
+  .inv-bar { display: none; }
+  .inv-sheet { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; padding: 0; }
+}

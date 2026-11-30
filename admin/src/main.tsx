@@ -1,3 +1,4 @@
+import PrintInvoice from './pages/PrintInvoice';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -56,6 +57,7 @@ function Gate() {
   return (
     <MetaProvider>
     <Routes>
+      <Route path="print/sales/:id" element={<PrintInvoice />} />
       <Route element={<Layout />}>
         <Route path="erp" element={<BusinessDashboard />} />
         <Route path="erp/approvals" element={<Approvals />} />

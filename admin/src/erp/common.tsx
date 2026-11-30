@@ -182,7 +182,7 @@ export function lineTotals(lines: Line[], withDiscount = false) {
   let sub = 0, disc = 0, tax = 0;
   for (const l of lines) {
     const g = Number(l.qty || 0) * Number(l.rate || 0);
-    const d = withDiscount ? (g * Number(l.discount_pct || 0)) / 100 : 0;
+    const d = withDiscount ? Math.min(g, (g * Number(l.discount_pct || 0)) / 100 + Number(l.discount_amt || 0)) : 0;
     sub += g; disc += d; tax += ((g - d) * Number(l.gst_rate || 0)) / 100;
   }
   return { sub, disc, tax, total: Math.round(sub - disc + tax) };
@@ -193,31 +193,37 @@ export function ItemsEditor({ lines, setLines, products, withDiscount, priceKey 
   lines: Line[]; setLines: (l: Line[]) => void; products: any[]; withDiscount?: boolean; priceKey?: string; showStock?: boolean;
 }) {
   const upd = (i: number, k: string, v: any) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const r2 = (n: number) => Math.round(n * 100) / 100;
   const add = (p: any) => {
     const i = lines.findIndex((l) => l.product_id === p.id);
     if (i >= 0) return upd(i, 'qty', Number(lines[i].qty || 0) + 1);
-    setLines([...lines, { product_id: p.id, name: p.name, unit: p.unit, qty: 1, rate: Number(p[priceKey] ?? 0), gst_rate: Number(p.gst_rate ?? 18), discount_pct: 0, stock: Number(p.stock ?? 0) }]);
+    setLines([...lines, { product_id: p.id, name: p.name, unit: p.unit, hsn: p.hsn, qty: 1, rate: Number(p[priceKey] ?? 0), gst_rate: Number(p.gst_rate ?? 18), discount_pct: 0, discount_amt: 0, stock: Number(p.stock ?? 0) }]);
   };
   const t = lineTotals(lines, withDiscount);
   return (
     <div className="card" style={{ padding: 10 }}>
       <ProductSearch products={products} onPick={add} />
       {lines.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
         <table className="t items" style={{ marginTop: 8 }}>
-          <thead><tr><th>Item</th><th>Qty</th><th>Rate (excl. GST)</th>{withDiscount && <th>Disc %</th>}<th>GST %</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
+          <thead><tr><th>Item</th><th>Qty</th><th>Rate (excl. GST)</th><th>Rate (incl. GST)</th>{withDiscount && <th>Disc %</th>}{withDiscount && <th>Disc ₹</th>}<th>GST %</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => {
               const g = Number(l.qty || 0) * Number(l.rate || 0);
-              const d = withDiscount ? (g * Number(l.discount_pct || 0)) / 100 : 0;
+              const d = withDiscount ? Math.min(g, (g * Number(l.discount_pct || 0)) / 100 + Number(l.discount_amt || 0)) : 0;
               const amt = (g - d) * (1 + Number(l.gst_rate || 0) / 100);
               const short = showStock && l.stock !== undefined && Number(l.qty) > Number(l.stock);
+              const incl = l.rate_incl ?? (l.rate === '' ? '' : r2(Number(l.rate || 0) * (1 + Number(l.gst_rate || 0) / 100)));
               return (
                 <tr key={i}>
-                  <td>{l.name}{showStock && <div className="muted" style={short ? { color: 'var(--red)' } : undefined}>{qty(l.stock)} {l.unit} in stock (all godowns)</div>}</td>
+                  <td>{l.name}{l.hsn && <div className="muted">HSN {l.hsn}</div>}{showStock && <div className="muted" style={short ? { color: 'var(--red)' } : undefined}>{qty(l.stock)} {l.unit} in stock (all godowns)</div>}</td>
                   <td><input type="number" min="0" step="any" value={l.qty} onChange={(e) => upd(i, 'qty', e.target.value)} style={{ width: 80 }} /> <span className="muted">{l.unit}</span></td>
-                  <td><input type="number" min="0" step="any" value={l.rate} onChange={(e) => upd(i, 'rate', e.target.value)} style={{ width: 100 }} /></td>
+                  <td><input type="number" min="0" step="any" value={l.rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rate: e.target.value, rate_incl: undefined } : x)))} style={{ width: 100 }} /></td>
+                  <td><input type="number" min="0" step="any" value={incl} title="Type the rate with GST — the rate without GST is worked out"
+                    onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rate_incl: e.target.value, rate: e.target.value === '' ? '' : r2(Number(e.target.value) / (1 + Number(x.gst_rate || 0) / 100)) } : x)))} style={{ width: 100 }} /></td>
                   {withDiscount && <td><input type="number" min="0" max="100" step="any" value={l.discount_pct ?? 0} onChange={(e) => upd(i, 'discount_pct', e.target.value)} style={{ width: 64 }} /></td>}
-                  <td><input type="number" min="0" step="any" value={l.gst_rate} onChange={(e) => upd(i, 'gst_rate', e.target.value)} style={{ width: 60 }} /></td>
+                  {withDiscount && <td><input type="number" min="0" step="any" value={l.discount_amt ?? 0} onChange={(e) => upd(i, 'discount_amt', e.target.value)} style={{ width: 84 }} /></td>}
+                  <td><input type="number" min="0" step="any" value={l.gst_rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, gst_rate: e.target.value, rate_incl: undefined } : x)))} style={{ width: 60 }} /></td>
                   <td style={{ textAlign: 'right' }}>{rs(amt, 2)}</td>
                   <td><button className="link" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button></td>
                 </tr>
@@ -225,10 +231,13 @@ export function ItemsEditor({ lines, setLines, products, withDiscount, priceKey 
             })}
           </tbody>
         </table>
+        </div>
       )}
       {lines.length > 0 && (
         <div className="totals">
-          <span>Subtotal {rs(t.sub, 2)}</span>{withDiscount && t.disc > 0 && <span>Discount −{rs(t.disc, 2)}</span>}<span>GST {rs(t.tax, 2)}</span><b>Total {rs(t.total)}</b>
+          <span>Subtotal {rs(t.sub, 2)}</span>{withDiscount && t.disc > 0 && <span>Discount −{rs(t.disc, 2)}</span>}<span>GST {rs(t.tax, 2)}</span>
+          {Math.abs(t.total - (t.sub - t.disc + t.tax)) >= 0.01 && <span>Round off {t.total - (t.sub - t.disc + t.tax) > 0 ? '+' : '−'}{rs(Math.abs(t.total - (t.sub - t.disc + t.tax)), 2)}</span>}
+          <b>Total {rs(t.total)}</b>
         </div>
       )}
     </div>
@@ -236,7 +245,7 @@ export function ItemsEditor({ lines, setLines, products, withDiscount, priceKey 
 }
 
 export const linesBody = (lines: Line[]) =>
-  lines.map((l) => ({ product_id: l.product_id, qty: Number(l.qty), rate: Number(l.rate), gst_rate: Number(l.gst_rate), discount_pct: Number(l.discount_pct ?? 0), po_item_id: l.po_item_id, damaged_qty: l.damaged_qty, ref_item_id: l.ref_item_id, restock: l.restock }));
+  lines.map((l) => ({ product_id: l.product_id, qty: Number(l.qty), rate: Number(l.rate), gst_rate: Number(l.gst_rate), discount_pct: Number(l.discount_pct ?? 0), discount_amt: Number(l.discount_amt ?? 0), po_item_id: l.po_item_id, damaged_qty: l.damaged_qty, ref_item_id: l.ref_item_id, restock: l.restock }));
 
 // ───────── approvals + history panels ─────────
 export function ApprovalTrail({ rows }: { rows?: any[] }) {

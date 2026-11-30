@@ -1,3 +1,4 @@
+import { DateInput } from '../dateinput';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -47,14 +48,17 @@ function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: 
     payment_mode: doc?.payment_mode ?? 'cash', warehouse_id: doc?.warehouse_id ?? meta?.warehouses.find((w) => w.type === 'showroom')?.id ?? '',
     needs_delivery: doc ? !!+doc.needs_delivery : false, delivery_address: doc?.delivery_address ?? '', notes: doc?.notes ?? '',
     customer_address: doc?.customer_address ?? '', billing_address: doc?.billing_address ?? '', save_customer: false, terms: doc?.terms ?? '',
+    salesman_id: doc?.salesman_id ?? '', transporter: doc?.transporter ?? '', vehicle_no: doc?.vehicle_no ?? '', eway_bill_no: doc?.eway_bill_no ?? '',
+    buyer_order_no: doc?.buyer_order_no ?? '', buyer_order_date: doc?.buyer_order_date ?? '', destination: doc?.destination ?? '', dispatch_doc_no: doc?.dispatch_doc_no ?? '',
   });
+  const staff = useApi<any[]>('/employees');
   const [charges, setCharges] = useState<{ label: string; amount: any }[]>(doc?.charges ?? []);
   const [code, setCode] = useState('');
   const profile = useApi<any>('/erp/business-profile');
   const chargesTotal = charges.reduce((t, c) => t + (Number(c.amount) || 0), 0);
-  const [lines, setLines] = useState<Line[]>(doc?.items?.map((i: any) => ({ product_id: i.product_id, name: i.product_name, unit: i.unit, qty: Number(i.qty), rate: Number(i.rate), gst_rate: Number(i.gst_rate), discount_pct: Number(i.discount_pct) })) ?? []);
+  const [lines, setLines] = useState<Line[]>(doc?.items?.map((i: any) => ({ product_id: i.product_id, name: i.product_name, unit: i.unit, qty: Number(i.qty), rate: Number(i.rate), gst_rate: Number(i.gst_rate), discount_pct: Number(i.discount_pct), discount_amt: Number(i.discount_amt || 0), hsn: i.hsn })) ?? []);
   const cust = (customers.data ?? []).find((c) => String(c.id) === String(f.customer_id));
-  const itemsTotal = lines.reduce((t, l) => { const v = Number(l.qty) * Number(l.rate) * (1 - (Number(l.discount_pct) || 0) / 100); return t + v * (1 + Number(l.gst_rate) / 100); }, 0);
+  const itemsTotal = lines.reduce((t, l) => { const g = Number(l.qty) * Number(l.rate); const v = g - Math.min(g, (g * (Number(l.discount_pct) || 0)) / 100 + (Number(l.discount_amt) || 0)); return t + v * (1 + Number(l.gst_rate) / 100); }, 0);
   const a = useAction();
   const priceKey = `${f.price_type}_price`;
   // switching customer type → reprice lines that still have the default price
@@ -105,8 +109,21 @@ function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: 
         <Field label="From"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} /></Field>
         {docType === 'invoice' && <Field label="Payment"><select value={f.payment_mode} onChange={(e) => setF({ ...f, payment_mode: e.target.value })}>
           <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank transfer</option><option value="credit">Udhari (credit)</option></select></Field>}
+        <Field label="Salesman (who sold)"><Select value={f.salesman_id} onChange={(v) => setF({ ...f, salesman_id: v })} options={staff.data ?? []} placeholder="Me" /></Field>
         <Field label="Notes"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       </div>
+      <details className="card" style={{ padding: '8px 12px', margin: '8px 0' }} open={!!(f.transporter || f.vehicle_no || f.eway_bill_no || f.buyer_order_no || f.destination)}>
+        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>🚚 Transport &amp; order details <span className="muted" style={{ fontWeight: 400 }}>(printed on the bill)</span></summary>
+        <div className="grid g3" style={{ marginTop: 8 }}>
+          <Field label="Dispatched through (transporter)"><input value={f.transporter} onChange={(e) => setF({ ...f, transporter: e.target.value })} placeholder="e.g. Shree Ram Transport / own tempo" /></Field>
+          <Field label="Vehicle no."><input value={f.vehicle_no} onChange={(e) => setF({ ...f, vehicle_no: e.target.value.toUpperCase() })} placeholder="HR26FM0884" /></Field>
+          <Field label="Destination"><input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="e.g. Dharuhera" /></Field>
+          <Field label="e-Way bill no."><input value={f.eway_bill_no} onChange={(e) => setF({ ...f, eway_bill_no: e.target.value })} /></Field>
+          <Field label="Buyer's order no."><input value={f.buyer_order_no} onChange={(e) => setF({ ...f, buyer_order_no: e.target.value })} /></Field>
+          <Field label="Buyer's order date"><DateInput value={f.buyer_order_date} onChange={(e) => setF({ ...f, buyer_order_date: e.target.value })} /></Field>
+          <Field label="Dispatch doc no."><input value={f.dispatch_doc_no} onChange={(e) => setF({ ...f, dispatch_doc_no: e.target.value })} /></Field>
+        </div>
+      </details>
       <ItemsEditor lines={lines.map((l) => ({ ...l, stock: stockOf(l.product_id) }))} setLines={setLines} products={products} withDiscount priceKey={priceKey} showStock={docType === 'invoice'} />
       <div className="card" style={{ padding: 10, marginTop: 10 }}>
         <div className="between"><b>Extra charges</b><span className="muted">printed on the bill</span></div>
@@ -169,7 +186,7 @@ export function SalesDetail() {
           {s.doc_type === 'invoice' && s.status === 'final' && !s.deliveries.length && can(meta, 'delivery', true) && <button className="btn ghost" onClick={() => a.run(async () => { await api('/erp/deliveries', { body: { invoice_id: s.id } }); reload(); })}><Icon name="truck" /> Create delivery</button>}
           {s.doc_type === 'invoice' && s.status === 'final' && can(meta, 'returns', true) && <button className="btn ghost" onClick={() => setRet(true)}><Icon name="undo" /> Return</button>}
           {w && isDraft && <button className="btn danger" onClick={() => setCancel(true)}>Cancel</button>}
-          <button className="btn ghost" onClick={() => window.print()}><Icon name="print" /> Print</button>
+          <button className="btn ghost" onClick={() => window.open(`${import.meta.env.BASE_URL}print/sales/${s.id}?print=1`, '_blank')}><Icon name="print" /> Print bill</button>
         </div>
       } />
       {a.err && <div className="big-error" role="alert">⚠ {a.err}</div>}

@@ -30,10 +30,11 @@ abstract class Base extends Controller
             $gst = isset($l['gst_rate']) && $l['gst_rate'] !== '' ? (float) $l['gst_rate'] : (float) $p['gst_rate'];
             $dp = $withDiscount ? max(0, min(100, (float) ($l['discount_pct'] ?? 0))) : 0;
             $gross = $qty * $rate;
-            $d = round($gross * $dp / 100, 2);
+            $da = $withDiscount ? max(0, round((float) ($l['discount_amt'] ?? 0), 2)) : 0; // flat ₹ discount on the line (Tally "Disc Amt")
+            $d = min($gross, round($gross * $dp / 100, 2) + $da);
             $taxable = $gross - $d;
             $t = round($taxable * $gst / 100, 2);
-            $out[] = ['product_id' => $pid, 'qty' => $qty, 'rate' => $rate, 'gst_rate' => $gst, 'discount_pct' => $dp,
+            $out[] = ['product_id' => $pid, 'qty' => $qty, 'rate' => $rate, 'gst_rate' => $gst, 'discount_pct' => $dp, 'discount_amt' => $da, 'eff_disc_pct' => $gross > 0 ? round($d * 100 / $gross, 2) : 0,
                       'amount' => round($taxable + $t, 2), 'ref_item_id' => $l['ref_item_id'] ?? null, 'damaged_qty' => $this->num($l['damaged_qty'] ?? 0),
                       'restock' => isset($l['restock']) ? (int) (bool) $l['restock'] : 1, 'po_item_id' => $l['po_item_id'] ?? null];
             $sub += $gross; $disc += $d; $tax += $t;

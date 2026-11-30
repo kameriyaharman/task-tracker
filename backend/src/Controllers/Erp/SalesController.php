@@ -28,8 +28,9 @@ final class SalesController extends Base
     {
         $this->need('sales');
         $s = Db::one('SELECT s.*, COALESCE(c.name, s.customer_name, \'Walk-in\') AS party_name, c.mobile AS party_mobile, c.gstin AS party_gstin, COALESCE(s.billing_address, c.billing_address, c.address, s.customer_address) AS party_address, c.code AS party_code, c.business_name AS party_business,
-                             c.credit_limit, w.name AS warehouse_name, u.name AS created_by_name
-                        FROM sales_docs s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN warehouses w ON w.id = s.warehouse_id LEFT JOIN users u ON u.id = s.created_by
+                             c.credit_limit, w.name AS warehouse_name, u.name AS created_by_name, sm.name AS salesman_name,
+                             c.state AS party_state, c.pincode AS party_pincode, c.contacts AS party_contacts, c.whatsapp AS party_whatsapp, c.pan AS party_pan, c.address AS party_ship_address
+                        FROM sales_docs s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN warehouses w ON w.id = s.warehouse_id LEFT JOIN users u ON u.id = s.created_by LEFT JOIN users sm ON sm.id = s.salesman_id
                        WHERE s.id = ? AND s.company_id = ?', [$this->param('id'), $this->cid]);
         if (!$s) throw HttpError::notFound();
         $s['items'] = $this->items('sales_doc_items', 'doc_id', (int) $s['id']);
@@ -93,12 +94,21 @@ final class SalesController extends Base
         $data = ['doc_type' => $type, 'customer_id' => $cust, 'customer_name' => $c ? null : ($this->req->input('customer_name') ?: null),
                  'customer_mobile' => $c ? null : (preg_replace('/\D/', '', (string) $this->req->input('customer_mobile')) ?: null),
                  'price_type' => $priceType, 'warehouse_id' => $this->warehouse($this->req->int('warehouse_id')), 'payment_mode' => $mode,
-                 'subtotal' => $sub, 'discount' => $disc, 'tax' => $tax, 'total' => $total, 'max_discount_pct' => max(array_column($lines, 'discount_pct') ?: [0]),
+                 'subtotal' => $sub, 'discount' => $disc, 'tax' => $tax, 'total' => $total, 'max_discount_pct' => max(array_column($lines, 'eff_disc_pct') ?: [0]),
                  'needs_delivery' => $this->req->input('needs_delivery') ? 1 : 0, 'delivery_address' => $this->req->input('delivery_address'), 'notes' => $this->req->input('notes'),
                  'charges' => $charges ? json_encode($charges, JSON_UNESCAPED_UNICODE) : null, 'charges_total' => $chargesTotal,
                  'customer_address' => $c ? null : ($this->req->input('customer_address') ?: null),
                  'billing_address' => $this->req->input('billing_address') ?: ($c ? ($c['billing_address'] ?: $c['address']) : null),
-                 'terms' => $this->req->input('terms') ?: null];
+                 'terms' => $this->req->input('terms') ?: null,
+                 // order / dispatch details printed on the bill (Tally style)
+                 'salesman_id' => $this->req->int('salesman_id') ?: ($c['sales_user_id'] ?? null) ?: $this->uid(),
+                 'transporter' => mb_substr(trim((string) $this->req->input('transporter')), 0, 120) ?: null,
+                 'vehicle_no' => strtoupper(mb_substr(trim((string) $this->req->input('vehicle_no')), 0, 30)) ?: null,
+                 'eway_bill_no' => mb_substr(trim((string) $this->req->input('eway_bill_no')), 0, 30) ?: null,
+                 'buyer_order_no' => mb_substr(trim((string) $this->req->input('buyer_order_no')), 0, 60) ?: null,
+                 'buyer_order_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $this->req->input('buyer_order_date')) ? $this->req->input('buyer_order_date') : null,
+                 'destination' => mb_substr(trim((string) $this->req->input('destination')), 0, 120) ?: null,
+                 'dispatch_doc_no' => mb_substr(trim((string) $this->req->input('dispatch_doc_no')), 0, 60) ?: null];
         if ($cust && !$data['customer_id']) $data['customer_id'] = $cust;
         if ($cust) { $data['customer_name'] = null; $data['customer_mobile'] = null; }
         Db::tx(function () use (&$id, $data, $lines, $type) {
@@ -111,12 +121,12 @@ final class SalesController extends Base
                 Db::exec('DELETE FROM sales_doc_items WHERE doc_id = ?', [$id]);
                 Audit::log($this->cid, $this->uid(), 'sales_invoice', $id, 'edited', ['total' => $data['total']]);
             } else {
-                $id = Db::insert('sales_docs', $data + ['company_id' => $this->cid, 'doc_no' => DocNo::next($this->cid, $type === 'quotation' ? 'QT' : 'INV'),
+                $id = Db::insert('sales_docs', $data + ['company_id' => $this->cid, 'doc_no' => DocNo::next($this->cid, $type === 'quotation' ? 'QT' : self::invoicePrefix($this->cid)),
                     'doc_date' => date('Y-m-d'), 'created_by' => $this->uid(), 'source_id' => $this->req->int('source_id')]);
                 Audit::log($this->cid, $this->uid(), 'sales_invoice', $id, 'created', ['type' => $type, 'total' => $data['total']]);
             }
             foreach ($lines as $l) Db::insert('sales_doc_items', ['doc_id' => $id, 'product_id' => $l['product_id'], 'qty' => $l['qty'], 'rate' => $l['rate'],
-                'discount_pct' => $l['discount_pct'], 'gst_rate' => $l['gst_rate'], 'amount' => $l['amount']]);
+                'discount_pct' => $l['discount_pct'], 'discount_amt' => $l['discount_amt'], 'gst_rate' => $l['gst_rate'], 'amount' => $l['amount']]);
         });
         $notice = null;
         if ($this->req->input('submit')) {
@@ -129,6 +139,13 @@ final class SalesController extends Base
         }
         $this->req->params['id'] = $id;
         return $this->show() + ['notice' => $notice];
+    }
+
+    /** Bill number prefix from Business profile (e.g. KKE → KKE/26-27/0001); "INV" until it is set. */
+    public static function invoicePrefix(int $cid): string
+    {
+        $p = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', (string) (BusinessController::profileOf($cid)['invoice_prefix'] ?? '')));
+        return $p !== '' ? mb_substr($p, 0, 10) : 'INV';
     }
 
     private function doSubmit(int $id, string $type): void
@@ -186,7 +203,7 @@ final class SalesController extends Base
             'price_type' => $q['price_type'], 'warehouse_id' => $q['warehouse_id'], 'payment_mode' => $this->req->input('payment_mode', $q['payment_mode']),
             'needs_delivery' => $q['needs_delivery'], 'delivery_address' => $q['delivery_address'], 'notes' => $q['notes'], 'source_id' => $q['id'],
             'charges' => $q['charges'], 'billing_address' => $q['billing_address'], 'customer_address' => $q['customer_address'], 'terms' => $q['terms'],
-            'items' => array_map(fn($i) => ['product_id' => $i['product_id'], 'qty' => $i['qty'], 'rate' => $i['rate'], 'discount_pct' => $i['discount_pct'], 'gst_rate' => $i['gst_rate']], $q['items'])];
+            'items' => array_map(fn($i) => ['product_id' => $i['product_id'], 'qty' => $i['qty'], 'rate' => $i['rate'], 'discount_pct' => $i['discount_pct'], 'discount_amt' => $i['discount_amt'] ?? 0, 'gst_rate' => $i['gst_rate']], $q['items'])];
         return $this->save(null);
     }
 

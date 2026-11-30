@@ -12,7 +12,8 @@ use App\Services\Notifier;
 final class BusinessController extends Base
 {
     public const PROFILE_KEYS = ['display_name', 'tagline', 'address', 'map_url', 'phone', 'whatsapp', 'email', 'website', 'gstin', 'pan',
-        'bank_name', 'account_holder', 'account_no', 'ifsc', 'upi_id', 'products_line', 'brands_line', 'hours', 'terms', 'proforma_note'];
+        'bank_name', 'account_holder', 'account_no', 'ifsc', 'upi_id', 'products_line', 'brands_line', 'hours', 'terms', 'proforma_note',
+        'legal_name', 'state', 'state_code', 'invoice_prefix', 'declaration', 'bill_footer_note', 'jurisdiction'];
 
     public static function profileOf(int $cid): array
     {

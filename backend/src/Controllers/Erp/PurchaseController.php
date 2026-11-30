@@ -183,7 +183,11 @@ final class PurchaseController extends Base
                 'warehouse_id' => $this->warehouse($this->req->int('warehouse_id') ?? ($po['warehouse_id'] ?? null)), 'bill_no' => $this->req->input('bill_no'),
                 'bill_date' => $billDate, 'subtotal' => $sub, 'tax' => $tax,
                 'total' => $billAmount !== null && $billAmount !== '' ? round((float) $billAmount, 2) : $total,
-                'notes' => $this->req->input('notes'), 'created_by' => $this->uid()]);
+                'notes' => $this->req->input('notes'), 'created_by' => $this->uid(),
+                'eway_bill_no' => mb_substr(trim((string) $this->req->input('eway_bill_no')), 0, 30) ?: null,
+                'vehicle_no' => strtoupper(mb_substr(trim((string) $this->req->input('vehicle_no')), 0, 30)) ?: null,
+                'transporter' => mb_substr(trim((string) $this->req->input('transporter')), 0, 120) ?: null,
+                'irn' => mb_substr(trim((string) $this->req->input('irn')), 0, 80) ?: null]);
             foreach ($lines as $l) {
                 $q = $l['qty'] < 0.001 ? 0 : $l['qty'];
                 Db::insert('grn_items', ['grn_id' => $id, 'po_item_id' => $l['po_item_id'], 'product_id' => $l['product_id'], 'qty' => $q, 'damaged_qty' => $l['damaged_qty'],

@@ -127,7 +127,7 @@ export function GrnForm({ po, onClose, onSaved }: { po?: any; onClose: () => voi
   const { meta } = useMeta();
   const vendors = useList('vendors');
   const products = useProducts();
-  const [f, setF] = useState<any>({ vendor_id: po?.vendor_id ?? '', warehouse_id: po?.warehouse_id ?? '', bill_no: '', bill_date: new Date().toISOString().slice(0, 10), bill_amount: '', notes: '' });
+  const [f, setF] = useState<any>({ vendor_id: po?.vendor_id ?? '', warehouse_id: po?.warehouse_id ?? '', bill_no: '', bill_date: new Date().toISOString().slice(0, 10), bill_amount: '', notes: '', eway_bill_no: '', vehicle_no: '', transporter: '', irn: '' });
   const left = (i: any) => Number(i.pending_qty ?? Number(i.qty) - Number(i.received_qty));
   const [lines, setLines] = useState<Line[]>(po ? po.items.filter((i: any) => left(i) > 0).map((i: any) => ({
     product_id: i.product_id, name: i.product_name, unit: i.unit, po_item_id: i.id, ordered: left(i), awaiting: Number(i.awaiting_qty || 0),
@@ -157,7 +157,12 @@ export function GrnForm({ po, onClose, onSaved }: { po?: any; onClose: () => voi
         <Field label="Bill date"><DateInput max={new Date().toISOString().slice(0, 10)} value={f.bill_date} onChange={(e) => setF({ ...f, bill_date: e.target.value })} /></Field>
         <Field label="Bill amount (if different)"><input type="number" value={f.bill_amount} onChange={(e) => setF({ ...f, bill_amount: e.target.value })} placeholder={rs(total)} /></Field>
         <Field label="Photos of material / bill"><input type="file" multiple accept="image/*,application/pdf" onChange={(e) => setPhotos(e.target.files)} /></Field>
+        <Field label="e-Way bill no."><input value={f.eway_bill_no} onChange={(e) => setF({ ...f, eway_bill_no: e.target.value })} placeholder="382388637981" /></Field>
+        <Field label="Vehicle no."><input value={f.vehicle_no} onChange={(e) => setF({ ...f, vehicle_no: e.target.value.toUpperCase() })} placeholder="HR26FM0884" /></Field>
+        <Field label="Transporter"><input value={f.transporter} onChange={(e) => setF({ ...f, transporter: e.target.value })} /></Field>
+        <Field label="IRN / e-Invoice ack (optional)"><input value={f.irn} onChange={(e) => setF({ ...f, irn: e.target.value })} /></Field>
       </div>
+      {!po && <p className="muted" style={{ margin: '4px 0' }}>Tip: if the vendor's bill shows rates <b>with</b> GST (like "Rate incl. of tax"), type them in the <b>Rate (incl. GST)</b> column — the rate without GST is worked out.</p>}
       {po ? (
         <div className="card" style={{ padding: 6 }}>
           <table className="t items">
@@ -216,7 +221,8 @@ export function GrnDetail() {
       {g.status === 'approved' && (g.approvals ?? []).length > 0 && <div className="lock-note ok">✅ Approved — stock added and vendor bill counted.</div>}
       {g.status === 'rejected' && <div className="lock-note warn">✖ Rejected — stock was not added.</div>}
       <div className="card doc">
-        <div className="between"><div><h2 style={{ margin: 0 }}>{g.vendor_name}</h2><div className="muted">Bill {g.bill_no ?? '—'} · {d8(g.bill_date)}{g.po_no && <> · <a className="link" onClick={() => nav(`/erp/purchase/${g.po_id}`)}>{g.po_no}</a></>}</div></div><St s={g.status} /></div>
+        <div className="between"><div><h2 style={{ margin: 0 }}>{g.vendor_name}</h2><div className="muted">Bill {g.bill_no ?? '—'} · {d8(g.bill_date)}{g.po_no && <> · <a className="link" onClick={() => nav(`/erp/purchase/${g.po_id}`)}>{g.po_no}</a></>}</div>
+          {(g.eway_bill_no || g.vehicle_no || g.transporter || g.irn) && <div className="muted">{[g.eway_bill_no && `e-Way bill ${g.eway_bill_no}`, g.vehicle_no && `Vehicle ${g.vehicle_no}`, g.transporter && `Transporter ${g.transporter}`, g.irn && `IRN ${String(g.irn).slice(0, 16)}…`].filter(Boolean).join(' · ')}</div>}</div><St s={g.status} /></div>
         <table className="t" style={{ marginTop: 12 }}>
           <thead><tr><th>Item</th><th style={{ textAlign: 'right' }}>Accepted</th><th style={{ textAlign: 'right' }}>Damaged</th><th style={{ textAlign: 'right' }}>Rate</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
           <tbody>{g.items.map((i: any) => (

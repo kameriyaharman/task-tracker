@@ -227,6 +227,13 @@ foreach (Db::all('SELECT id FROM companies') as $c) {
 // v7 — app login PIN (works without an SMS provider)
 if (!$col('users', 'pin_hash')) Db::pdo()->exec('ALTER TABLE users ADD COLUMN pin_hash VARCHAR(255) NULL');
 if (!$col('users', 'pin_fails')) Db::pdo()->exec('ALTER TABLE users ADD COLUMN pin_fails TINYINT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN pin_locked_until DATETIME NULL');
+// v8 — Tally-style bills: transport / order details on sales bills, flat discount per line, purchase bill details
+if (!$col('sales_docs', 'salesman_id')) Db::pdo()->exec("ALTER TABLE sales_docs ADD COLUMN salesman_id INT UNSIGNED NULL, ADD COLUMN transporter VARCHAR(120) NULL,
+    ADD COLUMN vehicle_no VARCHAR(30) NULL, ADD COLUMN eway_bill_no VARCHAR(30) NULL, ADD COLUMN buyer_order_no VARCHAR(60) NULL, ADD COLUMN buyer_order_date DATE NULL,
+    ADD COLUMN destination VARCHAR(120) NULL, ADD COLUMN dispatch_doc_no VARCHAR(60) NULL");
+if (!$col('sales_doc_items', 'discount_amt')) Db::pdo()->exec('ALTER TABLE sales_doc_items ADD COLUMN discount_amt DECIMAL(12,2) NOT NULL DEFAULT 0');
+if (!$col('grns', 'eway_bill_no')) Db::pdo()->exec("ALTER TABLE grns ADD COLUMN eway_bill_no VARCHAR(30) NULL, ADD COLUMN vehicle_no VARCHAR(30) NULL,
+    ADD COLUMN transporter VARCHAR(120) NULL, ADD COLUMN irn VARCHAR(80) NULL");
 echo "Schema OK\n";
 
 $code = strtoupper((string) (getenv('COMPANY_CODE') ?: 'KESHAV'));
