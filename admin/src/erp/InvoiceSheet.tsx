@@ -68,21 +68,30 @@ export function InvoiceSheet({ d, onReady }: { d: any; onReady?: () => void }) {
     const url = `upi://pay?pa=${encodeURIComponent(p.upi_id)}&pn=${encodeURIComponent(legal)}&am=${unpaid.toFixed(2)}&cu=INR&tn=${encodeURIComponent(d.doc_no)}`;
     QRCode.toDataURL(url, { margin: 1, width: 220 }).then(setQr).catch(() => {}).finally(() => setTimeout(() => onReady?.(), 50));
   }, [p.upi_id, d.doc_no]); // eslint-disable-line
+  const mt = d.meta ?? {};
   const party = d.party_business || d.party_name || d.customer_name || 'Cash';
   const billTo = lines(d.party_address || d.billing_address || d.customer_address);
-  const shipTo = d.needs_delivery && d.delivery_address ? lines(d.delivery_address) : billTo;
+  const shipTo = mt.ship_address ? lines(mt.ship_address) : d.needs_delivery && d.delivery_address ? lines(d.delivery_address) : billTo;
   const contact = [d.party_mobile || d.customer_mobile, d.party_whatsapp].filter((x, i, arr) => x && arr.indexOf(x) === i).join(' , ');
-  const PartyBlock = ({ label, addr }: { label: string; addr: string[] }) => (
-    <div className="inv-party">
-      <div className="inv-lbl">{label}</div>
-      <b>{party.toUpperCase()}</b>
-      {addr.map((l, i) => <div key={i}>{l.toUpperCase()}</div>)}
-      {contact && <div>CONT NO : {contact}</div>}
-      {d.party_gstin && <div><span className="inv-k">GSTIN/UIN</span>: {d.party_gstin}</div>}
-      {d.party_pan && <div><span className="inv-k">PAN/IT No</span>: {d.party_pan}</div>}
-      {d.party_state && <div><span className="inv-k">State Name</span>: {d.party_state}</div>}
-    </div>
-  );
+  const PartyBlock = ({ label, addr, ship }: { label: string; addr: string[]; ship?: boolean }) => {
+    const s = ship && (mt.ship_name || mt.ship_address);
+    const nm = s ? (mt.ship_name || party) : party;
+    const ph = s ? (mt.ship_contact || '') : contact;
+    const gst = s ? mt.ship_gstin : d.party_gstin;
+    const st = s ? mt.ship_state : d.party_state;
+    return (
+      <div className="inv-party">
+        <div className="inv-lbl">{label}</div>
+        <b>{String(nm).toUpperCase()}</b>
+        {addr.map((l, i) => <div key={i}>{l.toUpperCase()}</div>)}
+        {!s && mt.bill_contact_person && <div>CONT PERSON : {String(mt.bill_contact_person).toUpperCase()}</div>}
+        {ph && <div>CONT NO : {ph}</div>}
+        {gst && <div><span className="inv-k">GSTIN/UIN</span>: {gst}</div>}
+        {!s && d.party_pan && <div><span className="inv-k">PAN/IT No</span>: {d.party_pan}</div>}
+        {st && <div><span className="inv-k">State Name</span>: {st}</div>}
+      </div>
+    );
+  };
   const Cell = ({ k, v }: { k: string; v?: any }) => <td><div className="inv-lbl">{k}</div><b>{v || ' '}</b></td>;
   return (
     <div className="inv-sheet">
@@ -100,16 +109,16 @@ export function InvoiceSheet({ d, onReady }: { d: any; onReady?: () => void }) {
             </td>
             <Cell k="Invoice No." v={d.doc_no} /><Cell k="Dated" v={dmy(d.doc_date)} />
           </tr>
-          <tr><Cell k="Delivery Note" v={d.delivery_note} /><Cell k="Mode/Terms of Payment" v={d.payment_mode === 'credit' ? `Credit${d.due_date ? ` · due ${dmy(d.due_date)}` : ''}` : String(d.payment_mode || '').toUpperCase()} /></tr>
-          <tr><Cell k="Reference No. & Date." v={d.reference} /><Cell k="Other References" v={d.salesman_name ? `Salesman: ${d.salesman_name}` : ''} /></tr>
+          <tr><Cell k="Delivery Note" v={mt.delivery_note} /><Cell k="Mode/Terms of Payment" v={d.payment_mode === 'credit' ? `Credit${d.due_date ? ` · due ${dmy(d.due_date)}` : ''}` : String(d.payment_mode || '').toUpperCase() + (mt.payment_terms ? ` · ${mt.payment_terms}` : '')} /></tr>
+          <tr><Cell k="Reference No. & Date." v={[mt.reference_no, mt.reference_date ? dmy(mt.reference_date) : ''].filter(Boolean).join(' dt. ')} /><Cell k="Other References" v={mt.other_references || (d.salesman_name ? `Salesman: ${d.salesman_name}` : '')} /></tr>
           <tr><Cell k="Buyer's Order No." v={d.buyer_order_no} /><Cell k="Dated" v={d.buyer_order_date ? dmy(d.buyer_order_date) : ''} /></tr>
           <tr>
-            <td rowSpan={4}><PartyBlock label="Consignee (Ship to)" addr={shipTo} /></td>
-            <Cell k="Dispatch Doc No." v={d.dispatch_doc_no} /><Cell k="Delivery Note Date" v="" />
+            <td rowSpan={4}><PartyBlock label="Consignee (Ship to)" addr={shipTo} ship /></td>
+            <Cell k="Dispatch Doc No." v={d.dispatch_doc_no} /><Cell k="Delivery Note Date" v={mt.delivery_note_date ? dmy(mt.delivery_note_date) : ''} />
           </tr>
           <tr><Cell k="Dispatched through" v={d.transporter} /><Cell k="Destination" v={d.destination} /></tr>
           <tr><Cell k="e-Way Bill No." v={d.eway_bill_no} /><Cell k="Motor Vehicle No." v={d.vehicle_no} /></tr>
-          <tr><td colSpan={2}><div className="inv-lbl">Terms of Delivery</div>{d.needs_delivery ? 'Delivery to site' : ''}</td></tr>
+          <tr><td colSpan={2}><div className="inv-lbl">Terms of Delivery</div>{mt.terms_of_delivery || (d.needs_delivery ? 'Delivery to site' : '')}</td></tr>
           <tr><td><PartyBlock label="Buyer (Bill to)" addr={billTo} /></td><td colSpan={2} /></tr>
         </tbody>
       </table>

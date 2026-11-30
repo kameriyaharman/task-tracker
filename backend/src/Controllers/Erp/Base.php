@@ -44,6 +44,18 @@ abstract class Base extends Controller
         return [$out, round($sub, 2), round($disc, 2), round($tax, 2), round($exact)];
     }
 
+    /** Invoice header boxes (Tally style) — only known keys, trimmed */
+    protected function metaFrom(mixed $raw): ?string
+    {
+        $keys = ['delivery_note', 'reference_no', 'reference_date', 'other_references', 'delivery_note_date', 'terms_of_delivery', 'payment_terms',
+            'ship_name', 'ship_address', 'ship_contact', 'ship_gstin', 'ship_state', 'bill_contact_person', 'buyer_order_no', 'buyer_order_date',
+            'dispatch_doc_no', 'destination', 'lr_no', 'ack_no', 'ack_date', 'supplier_invoice_no'];
+        $raw = is_string($raw) ? (json_decode($raw, true) ?: []) : (array) $raw;
+        $out = [];
+        foreach ($keys as $k) if (isset($raw[$k]) && trim((string) $raw[$k]) !== '') $out[$k] = mb_substr(trim((string) $raw[$k]), 0, 400);
+        return $out ? json_encode($out, JSON_UNESCAPED_UNICODE) : null;
+    }
+
     protected function items(string $table, string $fk, int $id): array
     {
         return Db::all("SELECT i.*, p.name AS product_name, p.unit, p.sku, p.hsn FROM $table i JOIN products p ON p.id = i.product_id WHERE i.$fk = ? ORDER BY i.id", [$id]);

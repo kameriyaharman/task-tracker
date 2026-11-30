@@ -1,11 +1,11 @@
-import { DateInput } from '../dateinput';
-import { useEffect, useState } from 'react';
+import { SaleInvoiceForm } from './InvoiceEntry';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon, Loading } from '../ui';
-import { ApprovalTrail, DataTable, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line, PartyQuick } from './common';
+import { ApprovalTrail, DataTable, History, NoAccess, ReasonModal, Select, St, Tabs, can, d8, qty, rs, useAction, useMeta } from './common';
 import { PaymentForm } from './Accounts';
 import { useRecorder, VoiceNote } from '../voice';
 
@@ -32,129 +32,8 @@ export function SalesList() {
         ['Balance', (r) => (r.status === 'final' && r.doc_type === 'invoice' ? <b style={{ color: Number(r.total) - Number(r.paid_amount) > 0.5 ? 'var(--red)' : undefined }}>{rs(Number(r.total) - Number(r.paid_amount))}</b> : '—'), 'r'],
         ['Delivery', (r) => (r.delivery_status ? <St s={r.delivery_status} /> : '—')], ['Status', (r) => <St s={r.status} />],
       ]} />
-      {creating && <SalesForm docType={creating} onClose={() => setCreating(null)} onSaved={(id) => nav(`/erp/sales/${id}`)} />}
+      {creating && <SaleInvoiceForm docType={creating} onClose={() => setCreating(null)} onSaved={(id) => nav(`/erp/sales/${id}`)} />}
     </>
-  );
-}
-
-function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: any; onClose: () => void; onSaved: (id: number) => void }) {
-  const { meta } = useMeta();
-  const customers = useList('customers');
-  const products = useProducts();
-  const [f, setF] = useState<any>({
-    customer_id: doc?.customer_id ?? '', customer_name: doc?.customer_name ?? '', customer_mobile: doc?.customer_mobile ?? '', price_type: doc?.price_type ?? 'retail',
-    payment_mode: doc?.payment_mode ?? 'cash', warehouse_id: doc?.warehouse_id ?? meta?.warehouses.find((w) => w.type === 'showroom')?.id ?? '',
-    needs_delivery: doc ? !!+doc.needs_delivery : false, delivery_address: doc?.delivery_address ?? '', notes: doc?.notes ?? '',
-    customer_address: doc?.customer_address ?? '', billing_address: doc?.billing_address ?? '', save_customer: false, terms: doc?.terms ?? '',
-    salesman_id: doc?.salesman_id ?? '', transporter: doc?.transporter ?? '', vehicle_no: doc?.vehicle_no ?? '', eway_bill_no: doc?.eway_bill_no ?? '',
-    buyer_order_no: doc?.buyer_order_no ?? '', buyer_order_date: doc?.buyer_order_date ?? '', destination: doc?.destination ?? '', dispatch_doc_no: doc?.dispatch_doc_no ?? '',
-  });
-  const staff = useApi<any[]>('/employees');
-  const [charges, setCharges] = useState<{ label: string; amount: any }[]>(doc?.charges ?? []);
-  const [code, setCode] = useState('');
-  const [newCust, setNewCust] = useState<string | null>(null);
-  const profile = useApi<any>('/erp/business-profile');
-  const chargesTotal = charges.reduce((t, c) => t + (Number(c.amount) || 0), 0);
-  const [lines, setLines] = useState<Line[]>(doc?.items?.map((i: any) => ({ product_id: i.product_id, name: i.product_name, unit: i.unit, qty: Number(i.qty), rate: Number(i.rate), gst_rate: Number(i.gst_rate), discount_pct: Number(i.discount_pct), discount_amt: Number(i.discount_amt || 0), hsn: i.hsn })) ?? []);
-  const cust = (customers.data ?? []).find((c) => String(c.id) === String(f.customer_id));
-  const itemsTotal = lines.reduce((t, l) => { const g = Number(l.qty) * Number(l.rate); const v = g - Math.min(g, (g * (Number(l.discount_pct) || 0)) / 100 + (Number(l.discount_amt) || 0)); return t + v * (1 + Number(l.gst_rate) / 100); }, 0);
-  const a = useAction();
-  const priceKey = `${f.price_type}_price`;
-  // switching customer type → reprice lines that still have the default price
-  useEffect(() => { if (cust) setF((s: any) => ({ ...s, price_type: cust.price_type ?? 'retail', billing_address: s.billing_address || cust.billing_address || cust.address || '' })); }, [cust?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    setLines((ls) => ls.map((l) => { const p = products.find((x) => x.id === l.product_id); return p ? { ...l, rate: Number(p[priceKey] ?? l.rate) } : l; }));
-  }, [priceKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const stockOf = (pid: number) => Number(products.find((p) => p.id === pid)?.stock ?? 0);
-  const save = (submit: boolean) => a.run(async () => {
-    const body = { ...f, doc_type: docType, items: linesBody(lines), submit, charges: charges.filter((c) => c.label && Number(c.amount) > 0) };
-    const r = doc ? await api<any>(`/erp/sales/${doc.id}`, { method: 'PATCH', body }) : await api<any>('/erp/sales', { body });
-    if (r.notice) alert(r.notice);
-    onSaved(r.id); onClose();
-  });
-  const pickCode = (v: string) => {
-    setCode(v);
-    const c = (customers.data ?? []).find((x) => String(x.code) === v.trim());
-    if (c) setF((s: any) => ({ ...s, customer_id: c.id }));
-  };
-  const CHARGE_TYPES = ['Handling charges', 'Packing charges', 'Transport — rickshaw', 'Transport — tempo', 'Transport — truck', 'Porter / loading', 'Unloading', 'Other'];
-  return (
-    <Drawer title={doc ? `Edit ${doc.doc_no}` : docType === 'quotation' ? 'New quotation' : 'New bill'} wide onClose={onClose}>
-      <ErrorBox msg={a.err} />
-      <div className="grid g2">
-        <Field label="Customer (type code or choose)">
-          <div className="row" style={{ gap: 6 }}>
-            <input className="input" style={{ width: 70 }} value={code} onChange={(e) => pickCode(e.target.value)} placeholder="Code" title="Customer code, e.g. 24" />
-            <div style={{ flex: 1 }}><Select value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} options={(customers.data ?? []).map((c) => ({ id: c.id, name: `${c.code ? `#${c.code} ` : ''}${c.business_name || c.name}${c.mobile ? ' · ' + c.mobile : ''}` }))} placeholder="Walk-in customer"
-              onCreate={(s) => setNewCust(s)} createWhat="new customer" />
-              {newCust !== null && <PartyQuick entity="customers" name={newCust} onClose={() => setNewCust(null)} onSaved={(r) => { setNewCust(null); customers.reload(); setF((x: any) => ({ ...x, customer_id: String(r.id) })); }} />}</div>
-          </div>
-        </Field>
-        {!f.customer_id ? (
-          <div>
-            <div className="grid g2" style={{ gap: 8 }}>
-              <Field label="Name"><input value={f.customer_name} onChange={(e) => setF({ ...f, customer_name: e.target.value })} /></Field>
-              <Field label="Mobile"><input value={f.customer_mobile} onChange={(e) => setF({ ...f, customer_mobile: e.target.value })} /></Field>
-            </div>
-            <Field label="Address (printed on bill)"><input value={f.customer_address} onChange={(e) => setF({ ...f, customer_address: e.target.value })} /></Field>
-            <label className="check"><input type="checkbox" checked={f.save_customer} onChange={(e) => setF({ ...f, save_customer: e.target.checked })} /> Save as a customer (next time pick by name / code)</label>
-          </div>
-        ) : (
-          <div className="card" style={{ padding: 10, fontSize: 12.5 }}>
-            <b>{cust?.business_name || cust?.name}</b> {cust?.rating && cust.rating !== 'Regular' ? `· ${cust.rating}` : ''} · {cust?.type}<br />
-            Due now <b style={{ color: Number(cust?.outstanding) > 0 ? 'var(--red)' : undefined }}>{rs(cust?.outstanding)}</b> · limit {rs(cust?.credit_limit)} · {cust?.credit_days} days
-            <Field label="Billing address"><input value={f.billing_address} onChange={(e) => setF({ ...f, billing_address: e.target.value })} /></Field>
-          </div>
-        )}
-        <Field label="Price list"><select value={f.price_type} onChange={(e) => setF({ ...f, price_type: e.target.value })}><option value="retail">Retail</option><option value="wholesale">Wholesale</option><option value="contractor">Contractor</option></select></Field>
-        <Field label="From"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} /></Field>
-        {docType === 'invoice' && <Field label="Payment"><select value={f.payment_mode} onChange={(e) => setF({ ...f, payment_mode: e.target.value })}>
-          <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank transfer</option><option value="credit">Udhari (credit)</option></select></Field>}
-        <Field label="Salesman (who sold)"><Select value={f.salesman_id} onChange={(v) => setF({ ...f, salesman_id: v })} options={staff.data ?? []} placeholder="Me" /></Field>
-        <Field label="Notes"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
-      </div>
-      <details className="card" style={{ padding: '8px 12px', margin: '8px 0' }} open={!!(f.transporter || f.vehicle_no || f.eway_bill_no || f.buyer_order_no || f.destination)}>
-        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>🚚 Transport &amp; order details <span className="muted" style={{ fontWeight: 400 }}>(printed on the bill)</span></summary>
-        <div className="grid g3" style={{ marginTop: 8 }}>
-          <Field label="Dispatched through (transporter)"><input value={f.transporter} onChange={(e) => setF({ ...f, transporter: e.target.value })} placeholder="e.g. Shree Ram Transport / own tempo" /></Field>
-          <Field label="Vehicle no."><input value={f.vehicle_no} onChange={(e) => setF({ ...f, vehicle_no: e.target.value.toUpperCase() })} placeholder="HR26FM0884" /></Field>
-          <Field label="Destination"><input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="e.g. Dharuhera" /></Field>
-          <Field label="e-Way bill no."><input value={f.eway_bill_no} onChange={(e) => setF({ ...f, eway_bill_no: e.target.value })} /></Field>
-          <Field label="Buyer's order no."><input value={f.buyer_order_no} onChange={(e) => setF({ ...f, buyer_order_no: e.target.value })} /></Field>
-          <Field label="Buyer's order date"><DateInput value={f.buyer_order_date} onChange={(e) => setF({ ...f, buyer_order_date: e.target.value })} /></Field>
-          <Field label="Dispatch doc no. (LR / bilty / gate pass — optional)"><input value={f.dispatch_doc_no} onChange={(e) => setF({ ...f, dispatch_doc_no: e.target.value })} /></Field>
-        </div>
-      </details>
-      <ItemsEditor lines={lines.map((l) => ({ ...l, stock: stockOf(l.product_id) }))} setLines={setLines} products={products} withDiscount priceKey={priceKey} showStock={docType === 'invoice'} />
-      <div className="card" style={{ padding: 10, marginTop: 10 }}>
-        <div className="between"><b>Extra charges</b><span className="muted">printed on the bill</span></div>
-        {charges.map((c, i) => (
-          <div key={i} className="row" style={{ gap: 6, marginTop: 6 }}>
-            <select className="input" style={{ flex: 2 }} value={CHARGE_TYPES.includes(c.label) ? c.label : 'Other'} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, label: e.target.value === 'Other' ? '' : e.target.value } : x)))}>
-              {CHARGE_TYPES.map((t) => <option key={t}>{t}</option>)}
-            </select>
-            {!CHARGE_TYPES.slice(0, -1).includes(c.label) && <input className="input" style={{ flex: 2 }} value={c.label} placeholder="Charge name" onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />}
-            <input className="input" type="number" style={{ width: 110 }} value={c.amount} placeholder="₹" onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
-            <button className="link" onClick={() => setCharges(charges.filter((_, j) => j !== i))}>✕</button>
-          </div>
-        ))}
-        <button className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => setCharges([...charges, { label: 'Handling charges', amount: '' }])}>＋ Handling / packing / transport</button>
-        <div className="totals" style={{ marginTop: 6 }}><span>Items {rs(itemsTotal, 2)}</span>{chargesTotal > 0 && <span>Charges {rs(chargesTotal, 2)}</span>}<b>Total {rs(Math.round(itemsTotal + chargesTotal))}</b></div>
-      </div>
-      <details style={{ marginTop: 8 }}>
-        <summary className="muted" style={{ cursor: 'pointer' }}>Terms & conditions on this {docType === 'quotation' ? 'quotation' : 'bill'}</summary>
-        <textarea className="input" rows={4} style={{ width: '100%', marginTop: 6 }} value={f.terms || profile.data?.terms || ''} onChange={(e) => setF({ ...f, terms: e.target.value })} />
-      </details>
-      <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={f.needs_delivery} onChange={(e) => setF({ ...f, needs_delivery: e.target.checked })} /> Home / site delivery</label>
-      {f.needs_delivery && <Field label="Delivery address"><input value={f.delivery_address} onChange={(e) => setF({ ...f, delivery_address: e.target.value })} placeholder={cust?.address ?? ''} /></Field>}
-      <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
-        <button className="btn ghost" disabled={!lines.length || a.busy} onClick={() => save(false)}>💾 Save as draft (can edit)</button>
-        <button className="btn" disabled={!lines.length || a.busy || (f.payment_mode === 'credit' && !f.customer_id)} onClick={() => save(true)}>{docType === 'quotation' ? '✔ Finalise quotation' : '✔ Finalise bill'}</button>
-      </div>
-      <p className="muted">Draft = proforma: you can still change it and send it to the customer for approval. Final = locked; stock and accounts are updated.</p>
-      {f.payment_mode === 'credit' && !f.customer_id && <p className="muted">Udhari needs a saved customer.</p>}
-      <p className="muted">Discount above the allowed limit or udhari above the credit limit goes for approval automatically.</p>
-    </Drawer>
   );
 }
 
@@ -242,7 +121,7 @@ export function SalesDetail() {
       )}
       {s.returns.length > 0 && <div className="card no-print" style={{ marginTop: 12 }}><h3>Returns</h3>{s.returns.map((r: any) => <div key={r.id} className="list-item between"><span>{r.return_no} · {d8(r.created_at)}</span><span>{rs(r.total)} <St s={r.status} /></span></div>)}</div>}
       <div className="no-print"><ApprovalTrail rows={s.approvals} /><History rows={s.history} /></div>
-      {edit && <SalesForm docType={s.doc_type} doc={s} onClose={() => setEdit(false)} onSaved={() => reload()} />}
+      {edit && <SaleInvoiceForm docType={s.doc_type} doc={s} onClose={() => setEdit(false)} onSaved={() => reload()} />}
       {cancel && <ReasonModal title="Cancel this document?" onClose={() => setCancel(false)} onOk={async (reason) => { await api(`/erp/sales/${id}/cancel`, { body: { reason } }); reload(); }} />}
       {pay && <PaymentForm direction="in" partyId={s.customer_id} amount={balance} invoiceId={s.id} onClose={() => setPay(false)} onSaved={() => { setPay(false); reload(); }} />}
       {ret && <SalesReturnForm inv={s} onClose={() => setRet(false)} onSaved={() => { setRet(false); reload(); }} />}

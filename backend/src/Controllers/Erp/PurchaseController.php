@@ -129,6 +129,7 @@ final class PurchaseController extends Base
                         WHERE g.id = ? AND g.company_id = ?', [$this->param('id'), $this->cid]);
         if (!$g) throw HttpError::notFound();
         $g['items'] = $this->items('grn_items', 'grn_id', (int) $g['id']);
+        $g['meta'] = json_decode((string) ($g['meta'] ?? ''), true) ?: [];
         $g['approvals'] = Approvals::history($this->cid, 'grn', (int) $g['id']);
         $g['history'] = Audit::history($this->cid, 'grn', (int) $g['id']);
         $g['files'] = $this->files('grn', (int) $g['id']);
@@ -159,7 +160,8 @@ final class PurchaseController extends Base
         $raw = array_values(array_filter((array) $this->req->input('items', []), fn($l) => (float) ($l['qty'] ?? 0) > 0 || (float) ($l['damaged_qty'] ?? 0) > 0));
         foreach ($raw as &$l) if ((float) ($l['qty'] ?? 0) <= 0) $l['qty'] = 0.0001; // damaged-only line keeps its place
         unset($l);
-        [$lines, $sub, , $tax, $total] = $this->lines($raw, false, 'purchase_price');
+        [$lines, $sub, $pdisc, $tax, $total] = $this->lines($raw, true, 'purchase_price');
+        $sub = round($sub - $pdisc, 2); // purchase bill: store taxable value after the vendor's discount
         if ($po) {
             foreach ($lines as $l) {
                 if (!$l['po_item_id']) continue;
@@ -187,11 +189,13 @@ final class PurchaseController extends Base
                 'eway_bill_no' => mb_substr(trim((string) $this->req->input('eway_bill_no')), 0, 30) ?: null,
                 'vehicle_no' => strtoupper(mb_substr(trim((string) $this->req->input('vehicle_no')), 0, 30)) ?: null,
                 'transporter' => mb_substr(trim((string) $this->req->input('transporter')), 0, 120) ?: null,
-                'irn' => mb_substr(trim((string) $this->req->input('irn')), 0, 80) ?: null]);
+                'irn' => mb_substr(trim((string) $this->req->input('irn')), 0, 80) ?: null,
+                'meta' => $this->metaFrom($this->req->input('meta', []))]);
             foreach ($lines as $l) {
                 $q = $l['qty'] < 0.001 ? 0 : $l['qty'];
                 Db::insert('grn_items', ['grn_id' => $id, 'po_item_id' => $l['po_item_id'], 'product_id' => $l['product_id'], 'qty' => $q, 'damaged_qty' => $l['damaged_qty'],
-                    'rate' => $l['rate'], 'gst_rate' => $l['gst_rate'], 'amount' => round($q * $l['rate'] * (1 + $l['gst_rate'] / 100), 2)]);
+                    'rate' => $l['rate'], 'gst_rate' => $l['gst_rate'], 'discount_pct' => $l['eff_disc_pct'],
+                    'amount' => round($q * $l['rate'] * (1 - $l['eff_disc_pct'] / 100) * (1 + $l['gst_rate'] / 100), 2)]);
             }
             Audit::log($this->cid, $this->uid(), 'grn', $id, 'created', ['total' => $total]);
             return $id;

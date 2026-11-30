@@ -234,6 +234,10 @@ if (!$col('sales_docs', 'salesman_id')) Db::pdo()->exec("ALTER TABLE sales_docs 
 if (!$col('sales_doc_items', 'discount_amt')) Db::pdo()->exec('ALTER TABLE sales_doc_items ADD COLUMN discount_amt DECIMAL(12,2) NOT NULL DEFAULT 0');
 if (!$col('grns', 'eway_bill_no')) Db::pdo()->exec("ALTER TABLE grns ADD COLUMN eway_bill_no VARCHAR(30) NULL, ADD COLUMN vehicle_no VARCHAR(30) NULL,
     ADD COLUMN transporter VARCHAR(120) NULL, ADD COLUMN irn VARCHAR(80) NULL");
+// v9 — every Tally invoice header box (delivery note, reference, terms of delivery, ship-to, LR no., ack…) kept as JSON
+if (!$col('sales_docs', 'meta')) Db::pdo()->exec('ALTER TABLE sales_docs ADD COLUMN meta JSON NULL');
+if (!$col('grns', 'meta')) Db::pdo()->exec('ALTER TABLE grns ADD COLUMN meta JSON NULL');
+if (!$col('grn_items', 'discount_pct')) Db::pdo()->exec('ALTER TABLE grn_items ADD COLUMN discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0');
 echo "Schema OK\n";
 
 $code = strtoupper((string) (getenv('COMPANY_CODE') ?: 'KESHAV'));

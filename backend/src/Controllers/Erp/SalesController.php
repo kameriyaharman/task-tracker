@@ -44,6 +44,7 @@ final class SalesController extends Base
         $s['company'] = Db::one('SELECT name, erp_settings FROM companies WHERE id = ?', [$this->cid]);
         $s['profile'] = BusinessController::profileOf($this->cid);
         $s['charges'] = json_decode((string) $s['charges'], true) ?: [];
+        $s['meta'] = json_decode((string) ($s['meta'] ?? ''), true) ?: [];
         $s['can_finalise'] = \App\Services\Erp\Perm::can($this->user, 'sales_final', true);
         return $s;
     }
@@ -108,7 +109,15 @@ final class SalesController extends Base
                  'buyer_order_no' => mb_substr(trim((string) $this->req->input('buyer_order_no')), 0, 60) ?: null,
                  'buyer_order_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $this->req->input('buyer_order_date')) ? $this->req->input('buyer_order_date') : null,
                  'destination' => mb_substr(trim((string) $this->req->input('destination')), 0, 120) ?: null,
-                 'dispatch_doc_no' => mb_substr(trim((string) $this->req->input('dispatch_doc_no')), 0, 60) ?: null];
+                 'dispatch_doc_no' => mb_substr(trim((string) $this->req->input('dispatch_doc_no')), 0, 60) ?: null,
+                 'meta' => $this->metaFrom($this->req->input('meta', []))];
+        // bill date can be set (back-dated within ~1 year, never in the future)
+        $dd = (string) $this->req->input('doc_date');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dd)) {
+            if ($dd > date('Y-m-d')) throw HttpError::badRequest('Bill date cannot be in the future');
+            if ($dd < date('Y-m-d', strtotime('-400 days'))) throw HttpError::badRequest('Bill date is too old — please check');
+            $data['doc_date'] = $dd;
+        }
         if ($cust && !$data['customer_id']) $data['customer_id'] = $cust;
         if ($cust) { $data['customer_name'] = null; $data['customer_mobile'] = null; }
         Db::tx(function () use (&$id, $data, $lines, $type) {
@@ -122,7 +131,7 @@ final class SalesController extends Base
                 Audit::log($this->cid, $this->uid(), 'sales_invoice', $id, 'edited', ['total' => $data['total']]);
             } else {
                 $id = Db::insert('sales_docs', $data + ['company_id' => $this->cid, 'doc_no' => DocNo::next($this->cid, $type === 'quotation' ? 'QT' : self::invoicePrefix($this->cid)),
-                    'doc_date' => date('Y-m-d'), 'created_by' => $this->uid(), 'source_id' => $this->req->int('source_id')]);
+                    'doc_date' => $data['doc_date'] ?? date('Y-m-d'), 'created_by' => $this->uid(), 'source_id' => $this->req->int('source_id')]);
                 Audit::log($this->cid, $this->uid(), 'sales_invoice', $id, 'created', ['type' => $type, 'total' => $data['total']]);
             }
             foreach ($lines as $l) Db::insert('sales_doc_items', ['doc_id' => $id, 'product_id' => $l['product_id'], 'qty' => $l['qty'], 'rate' => $l['rate'],

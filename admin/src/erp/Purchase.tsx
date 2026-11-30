@@ -1,4 +1,5 @@
 import { DateInput } from '../dateinput';
+import { PurchaseHeader, PurchaseItems, emptyPurchaseHead, type PurchaseHead } from './InvoiceEntry';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -122,61 +123,59 @@ export function PurchaseDetail() {
 /** Goods receipt: from a PO (shows pending qty) or direct from a vendor. */
 export function GrnForm({ po, onClose, onSaved }: { po?: any; onClose: () => void; onSaved: (id: number) => void }) {
   const { meta } = useMeta();
-  const products = useProducts();
-  const [f, setF] = useState<any>({ vendor_id: po?.vendor_id ?? '', warehouse_id: po?.warehouse_id ?? '', bill_no: '', bill_date: new Date().toISOString().slice(0, 10), bill_amount: '', notes: '', eway_bill_no: '', vehicle_no: '', transporter: '', irn: '' });
+  const [h, setH] = useState<PurchaseHead>({ ...emptyPurchaseHead(po?.vendor_id ?? ''), meta: { buyer_order_no: po?.po_no ?? '' } });
+  const [f, setF] = useState<any>({ warehouse_id: po?.warehouse_id ?? '', bill_amount: '', notes: '' });
   const left = (i: any) => Number(i.pending_qty ?? Number(i.qty) - Number(i.received_qty));
   const [lines, setLines] = useState<Line[]>(po ? po.items.filter((i: any) => left(i) > 0).map((i: any) => ({
-    product_id: i.product_id, name: i.product_name, unit: i.unit, po_item_id: i.id, ordered: left(i), awaiting: Number(i.awaiting_qty || 0),
+    product_id: i.product_id, name: i.product_name, unit: i.unit, hsn: i.hsn, po_item_id: i.id, ordered: left(i), awaiting: Number(i.awaiting_qty || 0),
     qty: left(i), damaged_qty: 0, rate: Number(i.rate), gst_rate: Number(i.gst_rate),
   })) : []);
   const [photos, setPhotos] = useState<FileList | null>(null);
   const a = useAction();
   const upd = (i: number, k: string, v: any) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const save = () => a.run(async () => {
+    if (!h.vendor_id) throw new Error('Choose the supplier (top-left box) — or type a new name to add them');
+    if (!lines.length) throw new Error('Add at least one item (type its name in the last row of the items table)');
     const fd = new FormData();
-    const body: any = { ...f, po_id: po?.id ?? '', items: linesBody(lines) };
-    fd.append('payload', JSON.stringify(body));
-    Object.entries(body).forEach(([k, v]) => k !== 'items' && fd.append(k, String(v ?? '')));
+    const body: any = { ...f, vendor_id: h.vendor_id, bill_no: h.bill_no, bill_date: h.bill_date, eway_bill_no: h.eway_bill_no, vehicle_no: h.vehicle_no, transporter: h.transporter, irn: h.irn, po_id: po?.id ?? '' };
+    Object.entries(body).forEach(([k, v]) => fd.append(k, String(v ?? '')));
+    fd.append('meta', JSON.stringify(h.meta ?? {}));
     linesBody(lines).forEach((l, i) => Object.entries(l).forEach(([k, v]) => v !== undefined && v !== null && fd.append(`items[${i}][${k}]`, String(v))));
     Array.from(photos ?? []).forEach((p) => fd.append('photos[]', p));
     const r = await api('/erp/grns', { body: fd });
     onSaved(r.id); onClose();
   });
-  const total = lines.reduce((s, l) => s + Number(l.qty || 0) * Number(l.rate || 0) * (1 + Number(l.gst_rate || 0) / 100), 0);
+  const total = lines.reduce((s, l) => s + Number(l.qty || 0) * Number(l.rate || 0) * (1 - Number(l.discount_pct || 0) / 100) * (1 + Number(l.gst_rate || 0) / 100), 0);
   return (
-    <Drawer title={po ? `Receive goods · ${po.po_no}` : 'Receive goods (GRN)'} wide onClose={onClose}>
+    <Drawer title={po ? `Receive goods · ${po.po_no} · purchase bill` : 'Purchase bill / goods received'} wide onClose={onClose}>
       <ErrorBox msg={a.err} />
-      <div className="grid g2">
-        {!po && <Field label="Vendor"><PartySelect entity="vendors" value={f.vendor_id} onChange={(v) => setF({ ...f, vendor_id: v })} placeholder="Choose vendor — or type to add new" /></Field>}
-        <Field label="Godown"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} placeholder="Default" /></Field>
-        <Field label="Vendor bill no."><input value={f.bill_no} onChange={(e) => setF({ ...f, bill_no: e.target.value })} /></Field>
-        <Field label="Bill date"><DateInput max={new Date().toISOString().slice(0, 10)} value={f.bill_date} onChange={(e) => setF({ ...f, bill_date: e.target.value })} /></Field>
-        <Field label="Bill amount (if different)"><input type="number" value={f.bill_amount} onChange={(e) => setF({ ...f, bill_amount: e.target.value })} placeholder={rs(total)} /></Field>
-        <Field label="Photos of material / bill"><input type="file" multiple accept="image/*,application/pdf" onChange={(e) => setPhotos(e.target.files)} /></Field>
-        <Field label="e-Way bill no."><input value={f.eway_bill_no} onChange={(e) => setF({ ...f, eway_bill_no: e.target.value })} placeholder="382388637981" /></Field>
-        <Field label="Vehicle no."><input value={f.vehicle_no} onChange={(e) => setF({ ...f, vehicle_no: e.target.value.toUpperCase() })} placeholder="HR26FM0884" /></Field>
-        <Field label="Transporter"><input value={f.transporter} onChange={(e) => setF({ ...f, transporter: e.target.value })} /></Field>
-        <Field label="IRN / e-Invoice ack (optional)"><input value={f.irn} onChange={(e) => setF({ ...f, irn: e.target.value })} /></Field>
-      </div>
-      {!po && <p className="muted" style={{ margin: '4px 0' }}>Tip: if the vendor's bill shows rates <b>with</b> GST (like "Rate incl. of tax"), type them in the <b>Rate (incl. GST)</b> column — the rate without GST is worked out.</p>}
-      {po ? (
-        <div className="card" style={{ padding: 6 }}>
-          <table className="t items">
-            <thead><tr><th>Item</th><th>Pending</th><th>Good qty received</th><th>Damaged</th><th>Rate</th></tr></thead>
+      <div className="ie-sheet">
+        <div className="ie-title">Purchase bill (as on the supplier's Tax Invoice)</div>
+        <PurchaseHeader h={h} setH={setH} lockVendor={!!po} vendorName={po?.vendor_name} />
+        {po ? (
+          <table className="ie-items">
+            <thead><tr><th>Item</th><th>HSN</th><th>Pending</th><th>Good qty received</th><th>Damaged</th><th>Rate</th><th>GST %</th></tr></thead>
             <tbody>{lines.map((l, i) => (
-              <tr key={i}><td>{l.name}{(l as any).awaiting > 0 && <div className="muted" style={{ fontSize: 12 }}>{qty((l as any).awaiting)} already in a GRN waiting approval</div>}
-                  {Number(l.qty) + Number(l.damaged_qty) > Number(l.ordered) && <div style={{ color: 'var(--red, #c0392b)', fontSize: 12 }}>Good + damaged is more than pending</div>}</td><td>{qty(l.ordered)} {l.unit}</td>
-                <td><input type="number" min="0" step="any" value={l.qty} onChange={(e) => upd(i, 'qty', e.target.value)} style={{ width: 80 }} /></td>
-                <td><input type="number" min="0" step="any" value={l.damaged_qty} onChange={(e) => { const d = Number(e.target.value || 0); setLines(lines.map((x, j) => j === i ? { ...x, damaged_qty: e.target.value as any, qty: Math.max(0, Math.min(Number(x.qty), Number(x.ordered) - d)) } : x)); }} style={{ width: 70 }} /></td>
-                <td><input type="number" min="0" step="any" value={l.rate} onChange={(e) => upd(i, 'rate', e.target.value)} style={{ width: 90 }} /></td></tr>
+              <tr key={i}><td><b>{l.name}</b>{(l as any).awaiting > 0 && <div className="muted" style={{ fontSize: 12 }}>{qty((l as any).awaiting)} already in a GRN waiting approval</div>}
+                  {Number(l.qty) + Number(l.damaged_qty) > Number(l.ordered) && <div style={{ color: 'var(--red, #c0392b)', fontSize: 12 }}>Good + damaged is more than pending</div>}</td>
+                <td>{l.hsn || '—'}</td><td>{qty(l.ordered)} {l.unit}</td>
+                <td><input className="ie-in r" type="number" min="0" step="any" value={l.qty} onChange={(e) => upd(i, 'qty', e.target.value)} /></td>
+                <td><input className="ie-in r" type="number" min="0" step="any" value={l.damaged_qty} onChange={(e) => { const d = Number(e.target.value || 0); setLines(lines.map((x, j) => j === i ? { ...x, damaged_qty: e.target.value as any, qty: Math.max(0, Math.min(Number(x.qty), Number(x.ordered) - d)) } : x)); }} /></td>
+                <td><input className="ie-in r" type="number" min="0" step="any" value={l.rate} onChange={(e) => upd(i, 'rate', e.target.value)} /></td>
+                <td>{Number(l.gst_rate)}%</td></tr>
             ))}</tbody>
           </table>
-          <div className="totals"><b>Bill value {rs(total)}</b></div>
-        </div>
-      ) : <ItemsEditor lines={lines} setLines={setLines} products={products} priceKey="purchase_price" />}
+        ) : <PurchaseItems lines={lines} setLines={setLines} />}
+        {po && <div className="totals"><b>Bill value {rs(total)}</b></div>}
+      </div>
+      <div className="grid g3" style={{ marginTop: 10 }}>
+        <Field label="Goods kept in godown"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} placeholder="Default" /></Field>
+        <Field label="Bill total (if supplier's total differs)"><input type="number" value={f.bill_amount} onChange={(e) => setF({ ...f, bill_amount: e.target.value })} placeholder={rs(total)} /></Field>
+        <Field label="Photo / PDF of the bill & material"><input type="file" multiple accept="image/*,application/pdf" onChange={(e) => setPhotos(e.target.files)} /></Field>
+      </div>
       <Field label="Notes (shortage, quality…)"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       <p className="muted">Stock is added after the GRN is approved. Damaged quantity is recorded but not added to stock.</p>
-      <button className="btn" disabled={a.busy || !lines.length || (!po && !f.vendor_id)} onClick={save}>Save GRN</button>
+      <button className="btn" disabled={a.busy} onClick={save}>Save purchase bill</button>
     </Drawer>
   );
 }
