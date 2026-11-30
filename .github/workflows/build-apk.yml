@@ -46,6 +46,7 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: https://keshavkunj.com/api
           EXPO_PUBLIC_USE_RN_FETCH: "1"
+          EXPO_PUBLIC_BUILD: ${{ github.run_number }}-${{ github.sha }}
           EXPO_NO_TELEMETRY: "1"
           NODE_ENV: production
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -Dorg.gradle.daemon=false
@@ -54,6 +55,8 @@ jobs:
           cd android
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/keshav.apk"
+          # the app compares this with its own build id and offers the update
+          printf '{"build":"%s","date":"%s"}\n' "${{ github.run_number }}-${{ github.sha }}" "$(date -u '+%F %T')" > "$GITHUB_WORKSPACE/version.json"
 
       - name: Publish as release apk-latest
         env:
@@ -61,7 +64,7 @@ jobs:
         run: |
           gh release view apk-latest >/dev/null 2>&1 || \
             gh release create apk-latest --title "Keshav Android app (latest)" --notes "Built automatically from main." --latest=false
-          gh release upload apk-latest keshav.apk --clobber
+          gh release upload apk-latest keshav.apk version.json --clobber
 
       - name: Redeploy keshavkunj.com with the new APK
         env:

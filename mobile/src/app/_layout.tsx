@@ -4,6 +4,7 @@ import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../lib/auth';
+import { UpdatePrompt } from '../components/UpdatePrompt';
 import { diag, onFatal } from '../lib/diag';
 import { handleNotificationTaps } from '../lib/push';
 import '../lib/tracking'; // registers the background location task at startup
@@ -55,6 +56,7 @@ export default function RootLayout() {
           <Stack.Screen name="index" options={{ animation: 'fade' }} />
           <Stack.Screen name="task/voice" options={{ presentation: 'modal' }} />
         </Stack>
+        <UpdatePrompt />
       </AuthProvider>
     </SafeAreaProvider>
   );

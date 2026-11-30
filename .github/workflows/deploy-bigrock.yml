@@ -66,7 +66,8 @@ jobs:
           mkdir -p site/app
           cp docker/app-download.html site/app/index.html
           gh release download apk-latest -p keshav.apk -D site/app || echo "no APK release yet"
-          printf 'AddType application/vnd.android.package-archive .apk\n<IfModule mod_headers.c>\n<Files "keshav.apk">\nHeader set Content-Disposition "attachment; filename=keshav.apk"\n</Files>\n</IfModule>\n' > site/app/.htaccess
+          gh release download apk-latest -p version.json -D site/app || echo "no version.json yet"
+          printf 'AddType application/vnd.android.package-archive .apk\n<IfModule mod_headers.c>\n<Files "keshav.apk">\nHeader set Content-Disposition "attachment; filename=keshav.apk"\nHeader set Cache-Control "no-cache"\n</Files>\n<Files "version.json">\nHeader set Cache-Control "no-store"\n</Files>\n</IfModule>\n' > site/app/.htaccess
           # never serve the git checkout or the cron script
           printf 'api/config/config.php\napi/storage/*\n!api/storage/.htaccess\n' > site/.gitignore
 
