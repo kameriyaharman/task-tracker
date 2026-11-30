@@ -4,10 +4,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
-import { Drawer, ErrorBox, Field, Icon, Loading } from '../ui';
-import {
-  ApprovalTrail, DataTable, Files, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line,
-} from './common';
+import { Drawer, Empty, ErrorBox, Field, Icon, Loading } from '../ui';
+import { ApprovalTrail, DataTable, Files, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useMeta, useProducts, type Line, PartySelect } from './common';
 
 export function PurchaseList() {
   const { meta } = useMeta();
@@ -34,7 +32,6 @@ export function PurchaseList() {
 
 function PoForm({ po, onClose, onSaved }: { po?: any; onClose: () => void; onSaved: (id: number) => void }) {
   const { meta } = useMeta();
-  const vendors = useList('vendors');
   const products = useProducts();
   const [f, setF] = useState<any>({ vendor_id: po?.vendor_id ?? '', warehouse_id: po?.warehouse_id ?? '', expected_date: po?.expected_date ?? '', notes: po?.notes ?? '' });
   const [lines, setLines] = useState<Line[]>(po?.items?.map((i: any) => ({ product_id: i.product_id, name: i.product_name, unit: i.unit, qty: Number(i.qty), rate: Number(i.rate), gst_rate: Number(i.gst_rate) })) ?? []);
@@ -48,7 +45,7 @@ function PoForm({ po, onClose, onSaved }: { po?: any; onClose: () => void; onSav
     <Drawer title={po ? `Edit ${po.po_no}` : 'New purchase order'} wide onClose={onClose}>
       <ErrorBox msg={a.err} />
       <div className="grid g2">
-        <Field label="Vendor"><Select value={f.vendor_id} onChange={(v) => setF({ ...f, vendor_id: v })} options={vendors.data ?? []} placeholder="Choose vendor" /></Field>
+        <Field label="Vendor"><PartySelect entity="vendors" value={f.vendor_id} onChange={(v) => setF({ ...f, vendor_id: v })} placeholder="Choose vendor — or type to add new" /></Field>
         <Field label="Deliver to"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} placeholder="Default" /></Field>
         <Field label="Expected by"><DateInput value={f.expected_date} onChange={(e) => setF({ ...f, expected_date: e.target.value })} /></Field>
         <Field label="Notes"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
@@ -67,7 +64,7 @@ export function PurchaseDetail() {
   const { meta } = useMeta();
   const { data: po, error, reload } = useApi<any>(`/erp/purchase-orders/${id}`);
   const [edit, setEdit] = useState(false);
-  const [receiving, setReceiving] = useState(false);
+  const [receiving, setReceiving] = useState(new URLSearchParams(window.location.search).get('receive') === '1');
   const [cancel, setCancel] = useState(false);
   const a = useAction();
   const nav = useNavigate();
@@ -125,7 +122,6 @@ export function PurchaseDetail() {
 /** Goods receipt: from a PO (shows pending qty) or direct from a vendor. */
 export function GrnForm({ po, onClose, onSaved }: { po?: any; onClose: () => void; onSaved: (id: number) => void }) {
   const { meta } = useMeta();
-  const vendors = useList('vendors');
   const products = useProducts();
   const [f, setF] = useState<any>({ vendor_id: po?.vendor_id ?? '', warehouse_id: po?.warehouse_id ?? '', bill_no: '', bill_date: new Date().toISOString().slice(0, 10), bill_amount: '', notes: '', eway_bill_no: '', vehicle_no: '', transporter: '', irn: '' });
   const left = (i: any) => Number(i.pending_qty ?? Number(i.qty) - Number(i.received_qty));
@@ -151,7 +147,7 @@ export function GrnForm({ po, onClose, onSaved }: { po?: any; onClose: () => voi
     <Drawer title={po ? `Receive goods · ${po.po_no}` : 'Receive goods (GRN)'} wide onClose={onClose}>
       <ErrorBox msg={a.err} />
       <div className="grid g2">
-        {!po && <Field label="Vendor"><Select value={f.vendor_id} onChange={(v) => setF({ ...f, vendor_id: v })} options={vendors.data ?? []} placeholder="Choose vendor" /></Field>}
+        {!po && <Field label="Vendor"><PartySelect entity="vendors" value={f.vendor_id} onChange={(v) => setF({ ...f, vendor_id: v })} placeholder="Choose vendor — or type to add new" /></Field>}
         <Field label="Godown"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} placeholder="Default" /></Field>
         <Field label="Vendor bill no."><input value={f.bill_no} onChange={(e) => setF({ ...f, bill_no: e.target.value })} /></Field>
         <Field label="Bill date"><DateInput max={new Date().toISOString().slice(0, 10)} value={f.bill_date} onChange={(e) => setF({ ...f, bill_date: e.target.value })} /></Field>
@@ -190,13 +186,17 @@ export function GrnList() {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
+  const [picking, setPicking] = useState(false);
   const list = useApi<any[]>('/erp/grns', { status, q });
   const nav = useNavigate();
   if (meta && !can(meta, 'inventory')) return <NoAccess />;
   return (
     <>
       <Topbar title="Goods received (GRN)" search={q} onSearch={setQ}
-        action={can(meta, 'inventory', true) ? <button className="btn" onClick={() => setCreating(true)}><Icon name="plus" /> Receive without PO</button> : undefined} />
+        action={can(meta, 'inventory', true) ? <div className="row" style={{ gap: 8 }}>
+          <button className="btn" onClick={() => setPicking(true)}><Icon name="plus" /> Receive against PO</button>
+          <button className="btn ghost" onClick={() => setCreating(true)}>Receive without PO</button></div> : undefined} />
+      {picking && <OpenPoPicker onClose={() => setPicking(false)} onPick={(id) => nav(`/erp/purchase/${id}?receive=1`)} />}
       <Tabs value={status} onChange={setStatus} tabs={[['', 'All'], ['pending_approval', 'Waiting approval'], ['approved', 'Approved'], ['rejected', 'Rejected']]} />
       <DataTable rows={list.data} onRow={(r) => nav(`/erp/grn/${r.id}`)} cols={[
         ['GRN', (r) => <b style={{ fontWeight: 500 }}>{r.grn_no}</b>], ['Date', (r) => d8(r.created_at)], ['Vendor', (r) => r.vendor_name], ['PO', (r) => r.po_no ?? '—'],
@@ -237,5 +237,22 @@ export function GrnDetail() {
       <ApprovalTrail rows={g.approvals} />
       <History rows={g.history} />
     </>
+  );
+}
+
+/** Choose an approved PO whose goods are still to come, to receive against it. */
+function OpenPoPicker({ onClose, onPick }: { onClose: () => void; onPick: (id: number) => void }) {
+  const list = useApi<any[]>('/erp/purchase-orders');
+  const open = (list.data ?? []).filter((p) => ['approved', 'ordered', 'partial'].includes(p.status));
+  return (
+    <Drawer title="Receive goods against a PO" onClose={onClose}>
+      {!list.data ? <p className="muted">Loading…</p> : !open.length ? <Empty>No approved purchase order is waiting for goods. Make a PO first (Purchase orders → New PO), or use "Receive without PO".</Empty> : (
+        <DataTable rows={open} onRow={(r) => onPick(r.id)} cols={[
+          ['PO', (r) => <b>{r.po_no}</b>], ['Vendor', (r) => r.vendor_name], ['Date', (r) => d8(r.created_at)],
+          ['Received', (r) => `${qty(r.received)} / ${qty(r.qty)}`], ['Amount', (r) => rs(r.total), 'r'],
+        ]} />
+      )}
+      <p className="muted">Tap a PO → enter good qty, damaged qty, rate and the vendor's bill details.</p>
+    </Drawer>
   );
 }

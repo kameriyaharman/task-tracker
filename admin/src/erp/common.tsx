@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { api } from '../api';
 import { useRecorder, VoiceNote } from '../voice';
 import { useApi } from '../hooks';
-import { Badge, Drawer, Empty, ErrorBox, Icon } from '../ui';
+import { Badge, Drawer, Empty, ErrorBox, Field, Icon } from '../ui';
 
 export type Meta = {
   perms: Record<string, 'view' | 'edit'>; role: string; erp_role: string | null;
@@ -96,8 +96,10 @@ export function useList<T = any>(entity: string, q?: Record<string, unknown>) {
  * Dropdown you can type into: click shows the list, typing filters it (name, code, phone…),
  * arrow keys + Enter pick. Tiny lists (≤ 3) stay a plain select.
  */
-export function Select({ value, onChange, options, placeholder = '—', disabled }: {
+export function Select({ value, onChange, options, placeholder = '—', disabled, onCreate, createWhat = 'new' }: {
   value: any; onChange: (v: string) => void; options: { id: any; name: string; sub?: string }[]; placeholder?: string; disabled?: boolean;
+  /** shows "＋ Add new …" in the list; gets what was typed */
+  onCreate?: (text: string) => void; createWhat?: string;
 }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -108,7 +110,7 @@ export function Select({ value, onChange, options, placeholder = '—', disabled
     const all = s ? options.filter((o: any) => `${o.name} ${o.sub ?? ''} ${o.code ?? ''} ${o.mobile ?? ''} ${o.business_name ?? ''} ${o.sku ?? ''}`.toLowerCase().includes(s)) : options;
     return all.slice(0, 200);
   }, [q, options]);
-  if (options.length <= 3) {
+  if (options.length <= 3 && !onCreate) {
     return (
       <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
         <option value="">{placeholder}</option>
@@ -126,6 +128,7 @@ export function Select({ value, onChange, options, placeholder = '—', disabled
           if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, hits.length - 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
           else if (e.key === 'Enter' && open && hits[hi]) { e.preventDefault(); pick(hits[hi]); (e.target as HTMLInputElement).blur(); }
+          else if (e.key === 'Enter' && open && !hits.length && onCreate && q.trim()) { e.preventDefault(); const s = q.trim(); setQ(''); setOpen(false); onCreate(s); }
           else if (e.key === 'Escape') setOpen(false);
         }} style={{ width: '100%' }} />
       <span className="combo-caret">▾</span>
@@ -137,7 +140,9 @@ export function Select({ value, onChange, options, placeholder = '—', disabled
               <span>{o.name}</span>{o.sub && <span className="muted">{o.sub}</span>}
             </div>
           ))}
-          {!hits.length && <div className="pop-item muted">No match for “{q}”</div>}
+          {!hits.length && !onCreate && <div className="pop-item muted">No match for “{q}”</div>}
+          {!options.length && onCreate && !q && <div className="pop-item muted">None added yet — type a name</div>}
+          {onCreate && <div className="pop-item" style={{ color: 'var(--gold-d, #A8722C)', fontWeight: 600 }} onMouseDown={() => { const s = q.trim(); setQ(''); setOpen(false); onCreate(s); }}>＋ Add {createWhat}{q.trim() ? `: “${q.trim()}”` : ''}</div>}
           {options.length > 200 && hits.length === 200 && <div className="pop-item muted">Type more to narrow…</div>}
         </div>
       )}
@@ -146,7 +151,7 @@ export function Select({ value, onChange, options, placeholder = '—', disabled
 }
 
 /** Searchable product box: type name / SKU / barcode, pick from list. */
-export function ProductSearch({ products, onPick, autoFocus }: { products: any[]; onPick: (p: any) => void; autoFocus?: boolean }) {
+export function ProductSearch({ products, onPick, autoFocus, onCreate }: { products: any[]; onPick: (p: any) => void; autoFocus?: boolean; onCreate?: (text: string) => void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const hits = useMemo(() => {
@@ -161,15 +166,17 @@ export function ProductSearch({ products, onPick, autoFocus }: { products: any[]
     <div style={{ position: 'relative' }}>
       <input className="input" autoFocus={autoFocus} placeholder="Add item: type name, SKU or scan barcode…" value={q}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); pick(hits[0]); } }} style={{ width: '100%' }} />
-      {open && hits.length > 0 && (
+        onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); pick(hits[0]); } else if (e.key === 'Enter' && onCreate && q.trim()) { e.preventDefault(); const s = q.trim(); setQ(''); setOpen(false); onCreate(s); } }} style={{ width: '100%' }} />
+      {open && (hits.length > 0 || onCreate) && (
         <div className="pop-list">
+          {!products.length && <div className="pop-item muted">No products added yet</div>}
           {hits.map((p) => (
             <div key={p.id} className="pop-item" onMouseDown={() => pick(p)}>
               <span>{p.name} <span className="muted">{p.sku ?? ''}</span></span>
               <span className="muted">{qty(p.stock)} {p.unit} in stock</span>
             </div>
           ))}
+          {onCreate && <div className="pop-item" style={{ color: 'var(--gold-d, #A8722C)', fontWeight: 600 }} onMouseDown={() => { const s = q.trim(); setQ(''); setOpen(false); onCreate(s); }}>＋ Add new product{q.trim() ? `: “${q.trim()}”` : ''}</div>}
         </div>
       )}
     </div>
@@ -200,9 +207,12 @@ export function ItemsEditor({ lines, setLines, products, withDiscount, priceKey 
     setLines([...lines, { product_id: p.id, name: p.name, unit: p.unit, hsn: p.hsn, qty: 1, rate: Number(p[priceKey] ?? 0), gst_rate: Number(p.gst_rate ?? 18), discount_pct: 0, discount_amt: 0, stock: Number(p.stock ?? 0) }]);
   };
   const t = lineTotals(lines, withDiscount);
+  const [newProd, setNewProd] = useState<string | null>(null);
   return (
     <div className="card" style={{ padding: 10 }}>
-      <ProductSearch products={products} onPick={add} />
+      <ProductSearch products={products} onPick={add} onCreate={(s) => setNewProd(s)} />
+      {newProd !== null && <ProductQuick name={newProd} onClose={() => setNewProd(null)} onSaved={(p) => { setNewProd(null); products.push(p); add(p); }} />}
+      {!lines.length && <p className="muted" style={{ margin: '6px 2px 0' }}>Type the item name above and pick it — or choose “＋ Add new product”. Then fill quantity and rate in the row that appears.</p>}
       {lines.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
         <table className="t items" style={{ marginTop: 8 }}>
@@ -373,5 +383,87 @@ export function DecisionModal({ title, approve, onClose, onDone, url }: { title:
       <div style={{ marginTop: 8 }}><VoiceNote rec={rec} label="Explain by voice" /></div>
       <button className={`btn ${approve ? 'ok' : 'danger'}`} disabled={busy || rec.recording || (!approve && !r.trim() && !rec.blob)} onClick={go}>{approve ? 'Approve' : 'Reject'}</button>
     </Drawer>
+  );
+}
+
+
+/** Small form to add a product on the spot (from a bill / PO / GRN). */
+export function ProductQuick({ name, onClose, onSaved }: { name: string; onClose: () => void; onSaved: (p: any) => void }) {
+  const [f, setF] = useState<any>({ name, unit: 'Pcs', hsn: '', gst_rate: 18, purchase_price: '', retail_price: '', wholesale_price: '', contractor_price: '' });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: any) => setF({ ...f, [k]: v });
+  const save = async () => {
+    if (!String(f.name).trim()) { setErr('Missing fields: name'); return; }
+    setBusy(true); setErr(null);
+    try {
+      const sale = f.retail_price || f.wholesale_price || f.contractor_price || f.purchase_price || 0;
+      const body = { ...f, retail_price: f.retail_price || sale, wholesale_price: f.wholesale_price || sale, contractor_price: f.contractor_price || sale, purchase_price: f.purchase_price || 0 };
+      const p = await api<any>('/erp/masters/products', { body });
+      onSaved({ ...p, stock: 0 });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Drawer title="Add new product" modal onClose={onClose}>
+      <ErrorBox msg={err} />
+      <div className="grid g2">
+        <Field label="Product name" name="name"><input value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
+        <Field label="Unit (Pcs, Bag, Kg, Coil, Mtr…)"><input value={f.unit} onChange={(e) => set('unit', e.target.value)} /></Field>
+        <Field label="HSN code"><input value={f.hsn} onChange={(e) => set('hsn', e.target.value)} /></Field>
+        <Field label="GST %"><select value={f.gst_rate} onChange={(e) => set('gst_rate', e.target.value)}>{[0, 5, 12, 18, 28].map((g) => <option key={g} value={g}>{g}%</option>)}</select></Field>
+        <Field label="Purchase rate (without GST)"><input type="number" value={f.purchase_price} onChange={(e) => set('purchase_price', e.target.value)} /></Field>
+        <Field label="Retail sale rate (without GST)"><input type="number" value={f.retail_price} onChange={(e) => set('retail_price', e.target.value)} /></Field>
+        <Field label="Wholesale rate"><input type="number" value={f.wholesale_price} placeholder="same as retail" onChange={(e) => set('wholesale_price', e.target.value)} /></Field>
+        <Field label="Contractor rate"><input type="number" value={f.contractor_price} placeholder="same as retail" onChange={(e) => set('contractor_price', e.target.value)} /></Field>
+      </div>
+      <button className="btn" disabled={busy} onClick={save}>Save product &amp; add to list</button>
+      <p className="muted">More details (brand, barcode, minimum stock) can be added later in Products &amp; parties.</p>
+    </Drawer>
+  );
+}
+
+/** Small form to add a vendor or customer on the spot. */
+export function PartyQuick({ entity, name, onClose, onSaved }: { entity: 'vendors' | 'customers'; name: string; onClose: () => void; onSaved: (row: any) => void }) {
+  const [f, setF] = useState<any>({ name, mobile: '', gstin: '', address: '', state: '' });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: any) => setF({ ...f, [k]: v });
+  const save = async () => {
+    if (!String(f.name).trim()) { setErr('Missing fields: name'); return; }
+    setBusy(true); setErr(null);
+    try { onSaved(await api<any>(`/erp/masters/${entity}`, { body: { ...f, billing_address: f.address } })); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const what = entity === 'vendors' ? 'vendor / supplier' : 'customer';
+  return (
+    <Drawer title={`Add new ${what}`} modal onClose={onClose}>
+      <ErrorBox msg={err} />
+      <div className="grid g2">
+        <Field label="Name / firm" name="name"><input value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
+        <Field label="Mobile"><input value={f.mobile} inputMode="tel" onChange={(e) => set('mobile', e.target.value)} /></Field>
+        <Field label="GSTIN"><input value={f.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} placeholder="06AAAAA0000A1Z5" /></Field>
+        <Field label="State"><input value={f.state} onChange={(e) => set('state', e.target.value)} placeholder="Haryana" /></Field>
+      </div>
+      <Field label="Address"><textarea rows={2} value={f.address} onChange={(e) => set('address', e.target.value)} /></Field>
+      <button className="btn" disabled={busy} onClick={save}>Save {what}</button>
+      <p className="muted">Bank details, PAN, contacts etc. can be added later in Products &amp; parties.</p>
+    </Drawer>
+  );
+}
+
+/** Vendor / customer picker you can type into, with "＋ Add new" right in the list. */
+export function PartySelect({ entity, value, onChange, placeholder, label }: {
+  entity: 'vendors' | 'customers'; value: any; onChange: (v: string) => void; placeholder?: string;
+  label?: (r: any) => string;
+}) {
+  const list = useList(entity);
+  const [adding, setAdding] = useState<string | null>(null);
+  const opts = (list.data ?? []).map((r: any) => ({ id: r.id, name: label ? label(r) : (r.business_name || r.name), mobile: r.mobile, code: r.code, gstin: r.gstin }));
+  return (
+    <>
+      <Select value={value} onChange={onChange} options={opts} placeholder={placeholder ?? (entity === 'vendors' ? 'Choose vendor' : 'Choose customer')}
+        onCreate={(s) => setAdding(s)} createWhat={entity === 'vendors' ? 'new vendor' : 'new customer'} />
+      {adding !== null && <PartyQuick entity={entity} name={adding} onClose={() => setAdding(null)} onSaved={(r) => { setAdding(null); list.reload(); onChange(String(r.id)); }} />}
+    </>
   );
 }

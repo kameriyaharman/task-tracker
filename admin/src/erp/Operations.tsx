@@ -5,9 +5,7 @@ import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
 import { KbForm } from '../pages/Knowledge';
-import {
-  ApprovalTrail, DataTable, Files, History, ItemsEditor, Kpi, NoAccess, Select, St, Tabs, can, d8, dt, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line,
-} from './common';
+import { ApprovalTrail, DataTable, Files, History, ItemsEditor, Kpi, NoAccess, Select, St, Tabs, can, d8, dt, linesBody, qty, rs, useAction, useMeta, useProducts, type Line, PartySelect } from './common';
 
 // ───────── Deliveries ─────────
 export function Deliveries() {
@@ -142,7 +140,6 @@ function ReturnDrawer({ id, onClose }: { id: number; onClose: () => void }) {
 
 function PurchaseReturnForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { meta } = useMeta();
-  const vendors = useList('vendors');
   const products = useProducts();
   const [f, setF] = useState<any>({ party_id: '', warehouse_id: '', reason: '' });
   const [lines, setLines] = useState<Line[]>([]);
@@ -151,7 +148,7 @@ function PurchaseReturnForm({ onClose, onSaved }: { onClose: () => void; onSaved
     <Drawer title="Return goods to vendor" wide onClose={onClose}>
       <ErrorBox msg={a.err} />
       <div className="grid g2">
-        <Field label="Vendor"><Select value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} options={vendors.data ?? []} placeholder="Choose" /></Field>
+        <Field label="Vendor"><PartySelect entity="vendors" value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} placeholder="Choose vendor — or type to add new" /></Field>
         <Field label="From godown"><Select value={f.warehouse_id} onChange={(v) => setF({ ...f, warehouse_id: v })} options={meta?.warehouses ?? []} placeholder="Default" /></Field>
       </div>
       <ItemsEditor lines={lines} setLines={setLines} products={products} priceKey="purchase_price" />
@@ -225,7 +222,6 @@ export function Complaints() {
   const { meta } = useMeta();
   const [tab, setTab] = useState('open');
   const list = useApi<any[]>('/erp/complaints', { status: tab === 'all' ? '' : tab === 'maintenance' ? 'open' : tab, type: tab === 'maintenance' ? 'maintenance' : '' });
-  const customers = useList('customers');
   const products = useProducts();
   const [f, setF] = useState<any>(null);
   const [edit, setEdit] = useState<any>(null);
@@ -248,7 +244,7 @@ export function Complaints() {
           <div className="grid g2">
             <Field label="Type"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="customer">Customer complaint</option><option value="maintenance">Shop maintenance (AC, lift, electrical…)</option></select></Field>
             <Field label="Priority"><select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></Field>
-            {f.type === 'customer' && <Field label="Customer"><Select value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} options={customers.data ?? []} /></Field>}
+            {f.type === 'customer' && <Field label="Customer"><PartySelect entity="customers" value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} /></Field>}
             <Field label="Assign to"><Select value={f.assigned_to} onChange={(v) => setF({ ...f, assigned_to: v })} options={meta?.users ?? []} /></Field>
             <Field label="What kind of problem"><select value={f.category ?? ''} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="">Choose…</option>{CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>
             {f.type === 'customer' && <Field label="Product (optional)"><Select value={f.product_id ?? ''} onChange={(v) => setF({ ...f, product_id: v })} options={prodOpts} /></Field>}

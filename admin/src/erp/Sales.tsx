@@ -5,9 +5,7 @@ import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon, Loading } from '../ui';
-import {
-  ApprovalTrail, DataTable, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line,
-} from './common';
+import { ApprovalTrail, DataTable, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line, PartyQuick } from './common';
 import { PaymentForm } from './Accounts';
 import { useRecorder, VoiceNote } from '../voice';
 
@@ -54,6 +52,7 @@ function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: 
   const staff = useApi<any[]>('/employees');
   const [charges, setCharges] = useState<{ label: string; amount: any }[]>(doc?.charges ?? []);
   const [code, setCode] = useState('');
+  const [newCust, setNewCust] = useState<string | null>(null);
   const profile = useApi<any>('/erp/business-profile');
   const chargesTotal = charges.reduce((t, c) => t + (Number(c.amount) || 0), 0);
   const [lines, setLines] = useState<Line[]>(doc?.items?.map((i: any) => ({ product_id: i.product_id, name: i.product_name, unit: i.unit, qty: Number(i.qty), rate: Number(i.rate), gst_rate: Number(i.gst_rate), discount_pct: Number(i.discount_pct), discount_amt: Number(i.discount_amt || 0), hsn: i.hsn })) ?? []);
@@ -86,7 +85,9 @@ function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: 
         <Field label="Customer (type code or choose)">
           <div className="row" style={{ gap: 6 }}>
             <input className="input" style={{ width: 70 }} value={code} onChange={(e) => pickCode(e.target.value)} placeholder="Code" title="Customer code, e.g. 24" />
-            <div style={{ flex: 1 }}><Select value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} options={(customers.data ?? []).map((c) => ({ id: c.id, name: `${c.code ? `#${c.code} ` : ''}${c.business_name || c.name}${c.mobile ? ' · ' + c.mobile : ''}` }))} placeholder="Walk-in customer" /></div>
+            <div style={{ flex: 1 }}><Select value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} options={(customers.data ?? []).map((c) => ({ id: c.id, name: `${c.code ? `#${c.code} ` : ''}${c.business_name || c.name}${c.mobile ? ' · ' + c.mobile : ''}` }))} placeholder="Walk-in customer"
+              onCreate={(s) => setNewCust(s)} createWhat="new customer" />
+              {newCust !== null && <PartyQuick entity="customers" name={newCust} onClose={() => setNewCust(null)} onSaved={(r) => { setNewCust(null); customers.reload(); setF((x: any) => ({ ...x, customer_id: String(r.id) })); }} />}</div>
           </div>
         </Field>
         {!f.customer_id ? (
@@ -121,7 +122,7 @@ function SalesForm({ docType, doc, onClose, onSaved }: { docType: string; doc?: 
           <Field label="e-Way bill no."><input value={f.eway_bill_no} onChange={(e) => setF({ ...f, eway_bill_no: e.target.value })} /></Field>
           <Field label="Buyer's order no."><input value={f.buyer_order_no} onChange={(e) => setF({ ...f, buyer_order_no: e.target.value })} /></Field>
           <Field label="Buyer's order date"><DateInput value={f.buyer_order_date} onChange={(e) => setF({ ...f, buyer_order_date: e.target.value })} /></Field>
-          <Field label="Dispatch doc no."><input value={f.dispatch_doc_no} onChange={(e) => setF({ ...f, dispatch_doc_no: e.target.value })} /></Field>
+          <Field label="Dispatch doc no. (LR / bilty / gate pass — optional)"><input value={f.dispatch_doc_no} onChange={(e) => setF({ ...f, dispatch_doc_no: e.target.value })} /></Field>
         </div>
       </details>
       <ItemsEditor lines={lines.map((l) => ({ ...l, stock: stockOf(l.product_id) }))} setLines={setLines} products={products} withDiscount priceKey={priceKey} showStock={docType === 'invoice'} />
