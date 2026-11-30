@@ -63,7 +63,7 @@ export default function Tasks() {
               <thead><tr><th>Task</th><th>Assigned to</th><th>By</th><th>Due</th><th>Priority</th><th>Status</th></tr></thead>
               <tbody>
                 {items.map((t) => (
-                  <tr key={t.id} className="click" onClick={() => setOpen(t.id)}>
+                  <tr key={t.id} className={`click${t.priority === 'urgent' && t.status !== 'done' ? ' urgent-row' : ''}`} onClick={() => setOpen(t.id)}>
                     <td style={{ fontWeight: 500 }}>{+t.is_emergency ? '🚨 ' : ''}{t.title}{+t.escalation_level > 0 && t.status !== 'done' ? <span className="badge overdue" style={{ marginLeft: 6 }}>L{t.escalation_level}</span> : null}{t.approval_status === 'pending' ? <span className="badge" style={{ marginLeft: 6 }}>needs approval</span> : null}<div className="muted mobile-only">{t.assignee_name.split(' ')[0]} · {dueLabel(t.due_at)}</div>{t.checklist_total > 0 && <span className="muted"> · {t.checklist_done}/{t.checklist_total}</span>}</td>
                     <td><Person name={t.assignee_name.split(' ')[0]} initials={t.assignee_initials} /></td>
                     <td>{t.assigner_name.split(' ')[0]}</td>
@@ -84,7 +84,7 @@ export default function Tasks() {
               <div className="col" key={s}>
                 <h4>{l} <span className="muted">{col.length}</span></h4>
                 {col.map((t) => (
-                  <div className="bcard" key={t.id} onClick={() => setOpen(t.id)}>
+                  <div className={`bcard${t.priority === 'urgent' && t.status !== 'done' ? ' urgent-row' : ''}`} key={t.id} onClick={() => setOpen(t.id)}>
                     <b>{t.title}</b>
                     <div className="between"><span className="muted">{dueLabel(t.due_at)} · <Pri p={t.priority} /></span><Person name="" initials={t.assignee_initials} /></div>
                   </div>

@@ -51,6 +51,11 @@ export default function TaskDetail() {
   return (
     <Screen back title={t('task')} onRefresh={reload}>
       <ErrorText msg={err} />
+      {task.priority === 'urgent' && !done && (
+        <View style={{ backgroundColor: '#B71C1C', borderRadius: 12, padding: 12, marginBottom: 10 }}>
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 17 }}>🚨 URGENT — TAKE ACTION NOW!</Text>
+        </View>
+      )}
       <Row gap={6}>
         <Text style={{ color: task.priority === 'high' || task.priority === 'urgent' ? C.red : task.priority === 'medium' ? C.amber : C.green, fontWeight: '600' }}>{task.priority === 'urgent' ? '⚡ ' : ''}{t(task.priority)}</Text>
         <Text style={{ color: C.muted }}>·</Text>

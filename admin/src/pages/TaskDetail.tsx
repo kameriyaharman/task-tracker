@@ -127,6 +127,7 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
       <ErrorBox msg={error || err} />
       {!t ? <Loading /> : (
         <div className="stack">
+          {t.priority === 'urgent' && t.status !== 'done' && <div className="urgent-banner">🚨 URGENT — TAKE ACTION NOW!</div>}
           <div className="row"><Pri p={t.priority} /> · <TaskStatus t={t} />{t.source !== 'manual' && <span className="badge">{t.source}</span>}
             {+t.is_emergency ? <span className="badge overdue">🚨 Emergency</span> : null}
             {+t.escalation_level > 0 && open ? <span className="badge overdue">Escalated · level {t.escalation_level}</span> : null}</div>

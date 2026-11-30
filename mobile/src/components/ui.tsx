@@ -193,6 +193,25 @@ export function TaskCard({ t }: { t: any }) {
   const st = t.display_status as string;
   const accent = st === 'overdue' ? C.red : st === 'in_progress' ? '#F59E0B' : st === 'done' ? C.green : C.line;
   const label = st === 'overdue' ? `${tr('overdue')} ${overdueLabel(t.overdue_minutes)}` : tr(st);
+  const urgent = t.priority === 'urgent' && st !== 'done';
+  if (urgent) {
+    const W = { color: '#fff', fontWeight: '700' as const };
+    return (
+      <Card onPress={() => router.push(`/task/${t.id}`)} style={{ backgroundColor: '#B71C1C', borderColor: '#B71C1C', marginBottom: 10 }}>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Text style={{ ...W, fontSize: 16, flex: 1 }} numberOfLines={2}>🚨 {t.title}</Text>
+          <Text style={{ ...W, fontSize: 12, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' }}>{label}</Text>
+        </Row>
+        <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
+          <Text style={W}>
+            {t.repeat_frequency ? `${tr(t.repeat_frequency)} · ` : '⏱ '}{dueLabel(t.due_at, tr)} · ⚡ {tr('urgent').toUpperCase()}
+            {t.checklist_total ? `  ·  ☑ ${t.checklist_done}/${t.checklist_total}` : ''}
+          </Text>
+          <Avatar initials={t.assignee_initials} size={24} />
+        </Row>
+      </Card>
+    );
+  }
   return (
     <Card onPress={() => router.push(`/task/${t.id}`)} style={{ borderLeftWidth: 3, borderLeftColor: accent, marginBottom: 10 }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>

@@ -384,3 +384,10 @@ tr.sel td { background: var(--gold-soft) !important; }
 .seg button { font-size: 13.5px; }
 /* touch screens: the real date input covers the box, so a tap opens the calendar wheel */
 .dmy-native.touch { left: 0; top: 0; bottom: auto; width: 100%; height: 100%; opacity: 0; pointer-events: auto; z-index: 2; -webkit-appearance: none; appearance: none; }
+/* urgent tasks: dark red background, white bold text */
+tr.urgent-row td, .bcard.urgent-row { background: #B71C1C !important; color: #fff !important; font-weight: 700 !important; }
+tr.urgent-row td *, .bcard.urgent-row * { color: #fff !important; font-weight: 700 !important; }
+tr.urgent-row:hover td { background: #9A1515 !important; }
+tr.urgent-row .badge, .bcard.urgent-row .badge, tr.urgent-row .pri, .bcard.urgent-row .pri { background: rgba(255,255,255,.18) !important; border-color: rgba(255,255,255,.5) !important; }
+tr.urgent-row .avatar, .bcard.urgent-row .avatar { box-shadow: 0 0 0 2px #fff; }
+.urgent-banner { background: #B71C1C; color: #fff; font-weight: 800; font-size: 17px; padding: 12px 14px; border-radius: 12px; letter-spacing: .02em; }
