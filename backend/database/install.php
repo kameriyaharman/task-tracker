@@ -245,10 +245,19 @@ Db::pdo()->exec("CREATE TABLE IF NOT EXISTS task_penalties (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL, task_id INT UNSIGNED NULL,
   points TINYINT UNSIGNED NOT NULL DEFAULT 5, reason VARCHAR(255) NULL, created_by INT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (company_id, user_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-// one-time (1 Dec 2026): the admin (boss) login moves from 9871117785 to the owner's own number 9958753242 — password unchanged
-if (!Db::value("SELECT id FROM users WHERE mobile = '9958753242'")) {
-    $n = Db::pdo()->exec("UPDATE users SET mobile = '9958753242' WHERE mobile = '9871117785' AND role = 'owner'");
-    if ($n) echo "Admin login number changed to 9958753242\n";
+// one-time (1 Dec 2026): the admin (boss) login moves from 9871117785 to the owner's own number 9958753242 — password unchanged.
+// 9958753242 was already a separate staff entry: its open tasks move to the admin and that entry is switched off (kept as x9958753242, not deleted).
+$own = Db::one("SELECT id, company_id FROM users WHERE mobile = '9871117785' AND role = 'owner'");
+if ($own) {
+    $dup = Db::one("SELECT id FROM users WHERE company_id = ? AND mobile = '9958753242' AND id <> ?", [$own['company_id'], $own['id']]);
+    if ($dup) {
+        Db::exec("UPDATE tasks SET assigned_to = ? WHERE assigned_to = ? AND status NOT IN ('done','cancelled')", [$own['id'], $dup['id']]);
+        Db::exec('UPDATE task_checklist SET assigned_to = ? WHERE assigned_to = ? AND is_done = 0', [$own['id'], $dup['id']]);
+        Db::exec("UPDATE users SET mobile = 'x9958753242', is_active = 0 WHERE id = ?", [$dup['id']]);
+        echo "Old staff entry {$dup['id']} with 9958753242 switched off\n";
+    }
+    Db::exec("UPDATE users SET mobile = '9958753242' WHERE id = ?", [$own['id']]);
+    echo "Admin login number changed to 9958753242\n";
 }
 echo "Schema OK\n";
 
