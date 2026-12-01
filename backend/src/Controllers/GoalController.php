@@ -5,7 +5,7 @@ use App\Core\{Controller, Db, HttpError};
 
 final class GoalController extends Controller
 {
-    private const FIELDS = ['parent_id', 'title', 'scope', 'department_id', 'owner_id', 'period_label', 'start_date', 'end_date', 'target_value', 'current_value', 'unit', 'status', 'measure'];
+    private const FIELDS = ['parent_id', 'title', 'scope', 'department_id', 'owner_id', 'period_label', 'start_date', 'end_date', 'target_value', 'current_value', 'unit', 'status', 'measure', 'purpose'];
 
     /** GET /goals — top-level goals with progress, sub-goals and linked tasks */
     public function index(): array
@@ -38,7 +38,8 @@ final class GoalController extends Controller
                 $g['status'] = 'on_track';
             }
             $g['updates'] = Db::all('SELECT gu.added, gu.new_value, gu.note, gu.created_at, u.name AS user_name FROM goal_updates gu JOIN users u ON u.id = gu.user_id WHERE gu.goal_id = ? ORDER BY gu.id DESC LIMIT 5', [$g['id']]);
-            $g['scope_label'] = $g['scope'] === 'company' ? 'Company' : ($g['department_name'] ? $g['department_name'] . ' team' : 'All departments');
+            $g['scope_label'] = $g['scope'] === 'company' ? 'Company' : ($g['scope'] === 'user' ? '👤 ' . ($g['owner_name'] ?: 'One person')
+                : ($g['department_name'] ? $g['department_name'] . ' team' : 'All departments'));
             $rows[$i] = $g;
             if ($g['parent_id']) $byParent[(int) $g['parent_id']][] = $g;
         }
@@ -54,8 +55,8 @@ final class GoalController extends Controller
 
     public function store(): array
     {
-        $this->req->require(['title', 'target_value']);
-        $data = $this->req->only(self::FIELDS) + ['company_id' => $this->cid];
+        $this->req->require(['title']);
+        $data = $this->clean($this->req->only(self::FIELDS)) + ['company_id' => $this->cid];
         $id = Db::insert('goals', $data);
         return Db::one('SELECT * FROM goals WHERE id = ?', [$id]);
     }
@@ -64,8 +65,20 @@ final class GoalController extends Controller
     {
         $id = $this->param('id');
         if (!Db::value('SELECT 1 FROM goals WHERE id = ? AND company_id = ?', [$id, $this->cid])) throw HttpError::notFound();
-        Db::update('goals', $id, $this->req->only(self::FIELDS), $this->cid);
+        Db::update('goals', $id, $this->clean($this->req->only(self::FIELDS)), $this->cid);
         return Db::one('SELECT * FROM goals WHERE id = ?', [$id]);
+    }
+
+    private function clean(array $d): array
+    {
+        if (isset($d['scope']) && !in_array($d['scope'], ['company', 'department', 'user'], true)) $d['scope'] = 'company';
+        if (isset($d['purpose']) && !in_array($d['purpose'], ['improve', 'sales', 'efficiency'], true)) $d['purpose'] = null;
+        if (($d['scope'] ?? '') === 'user' && empty($d['owner_id'])) throw HttpError::badRequest('Missing fields: owner_id — choose the person this goal is for');
+        if (!empty($d['owner_id'])) $this->assertSameCompanyUser((int) $d['owner_id']);
+        if (($d['scope'] ?? '') === 'user' && !empty($d['owner_id']) && empty($d['department_id'])) {
+            $d['department_id'] = Db::value('SELECT department_id FROM users WHERE id = ?', [(int) $d['owner_id']]) ?: null;
+        }
+        return $d;
     }
 
     /** POST /goals/{id}/progress {add | value, note} — anyone on the goal feeds progress (e.g. "+3 deals closed today") */

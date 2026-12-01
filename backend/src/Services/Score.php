@@ -29,6 +29,7 @@ final class Score
         $att = Db::all("SELECT user_id, SUM(status IN ('present','late','field','half_day')) AS present, SUM(status = 'leave') AS leaves
                           FROM attendance WHERE company_id = ? AND work_date >= ? AND work_date < ? GROUP BY user_id", [$cid, $start, $end]);
         $att = array_column($att, null, 'user_id');
+        $pen = array_column(Db::all('SELECT user_id, COUNT(*) AS n, SUM(points) AS pts FROM task_penalties WHERE company_id = ? AND created_at >= ? AND created_at < ? GROUP BY user_id', [$cid, $start, $end]), null, 'user_id');
         $maxDone = max(1, ...array_map(fn($t) => (int) $t['done'], array_values($tasks) ?: [['done' => 1]]));
 
         $out = [];
@@ -41,11 +42,14 @@ final class Score
             $attPct = min(100, $a['present'] * 100 / $denom);
             $rating = $t['rating'] !== null ? (float) $t['rating'] : 4.0;
             $score = ($ontimePct * $w['ontime'] + ($done * 100 / $maxDone) * $w['tasks'] + $attPct * $w['attendance'] + ($rating * 20) * $w['rating']) / 100;
+            $minus = (int) ($pen[$u['id']]['pts'] ?? 0);
+            $score = max(0, $score - $minus);
             $out[] = [
                 'user_id' => (int) $u['id'], 'name' => $u['name'], 'initials' => \App\Controllers\MeController::initials($u['name']),
                 'department' => $u['department'], 'designation' => $u['designation'],
                 'tasks_done' => $done, 'on_time_pct' => (int) round($ontimePct), 'attendance_pct' => (int) round($attPct),
                 'rating' => round($rating, 1), 'score' => (int) round($score),
+                'taken_away' => (int) ($pen[$u['id']]['n'] ?? 0), 'minus_points' => $minus,
             ];
         }
         usort($out, fn($a, $b) => $b['score'] <=> $a['score']);

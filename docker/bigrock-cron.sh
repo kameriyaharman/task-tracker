@@ -15,3 +15,8 @@ if [ "$old" != "$new" ] && [ -f api/config/config.php ]; then
   echo "$(date '+%F %T') deployed $new" >> api/storage/logs/deploy.log
   $PHP api/database/install.php >> api/storage/logs/deploy.log 2>&1
 fi
+# Reminders, overdue alerts, escalation by priority, recurring tasks (has its own lock, safe to run every time)
+[ -f api/config/config.php ] && $PHP api/cron/run.php >> api/storage/logs/cron.log 2>&1
+# keep the log small
+[ -f api/storage/logs/cron.log ] && [ "$(wc -c < api/storage/logs/cron.log)" -gt 1000000 ] && tail -c 200000 api/storage/logs/cron.log > api/storage/logs/cron.tmp && mv api/storage/logs/cron.tmp api/storage/logs/cron.log
+exit 0

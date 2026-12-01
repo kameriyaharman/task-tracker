@@ -238,6 +238,13 @@ if (!$col('grns', 'eway_bill_no')) Db::pdo()->exec("ALTER TABLE grns ADD COLUMN 
 if (!$col('sales_docs', 'meta')) Db::pdo()->exec('ALTER TABLE sales_docs ADD COLUMN meta JSON NULL');
 if (!$col('grns', 'meta')) Db::pdo()->exec('ALTER TABLE grns ADD COLUMN meta JSON NULL');
 if (!$col('grn_items', 'discount_pct')) Db::pdo()->exec('ALTER TABLE grn_items ADD COLUMN discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0');
+// v10 — goal purpose (improve / sales / efficiency), urgent tickets, "task taken away" penalties on reassign
+if (!$col('goals', 'purpose')) Db::pdo()->exec("ALTER TABLE goals ADD COLUMN purpose VARCHAR(20) NULL");
+Db::pdo()->exec("ALTER TABLE complaints MODIFY priority ENUM('low','medium','high','urgent') NOT NULL DEFAULT 'medium'");
+Db::pdo()->exec("CREATE TABLE IF NOT EXISTS task_penalties (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL, task_id INT UNSIGNED NULL,
+  points TINYINT UNSIGNED NOT NULL DEFAULT 5, reason VARCHAR(255) NULL, created_by INT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY (company_id, user_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 echo "Schema OK\n";
 
 $code = strtoupper((string) (getenv('COMPANY_CODE') ?: 'KESHAV'));

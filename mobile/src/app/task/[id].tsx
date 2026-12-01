@@ -52,7 +52,7 @@ export default function TaskDetail() {
     <Screen back title={t('task')} onRefresh={reload}>
       <ErrorText msg={err} />
       {task.priority === 'urgent' && !done && (
-        <View style={{ backgroundColor: '#B71C1C', borderRadius: 12, padding: 12, marginBottom: 10 }}>
+        <View style={{ backgroundColor: '#D84343', borderRadius: 12, padding: 12, marginBottom: 10 }}>
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 17 }}>🚨 URGENT — TAKE ACTION NOW!</Text>
         </View>
       )}

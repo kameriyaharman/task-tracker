@@ -31,7 +31,7 @@ final class ComplaintController extends Base
         $type = $this->req->input('type') === 'maintenance' ? 'maintenance' : 'customer';
         $assign = $this->req->int('assigned_to');
         if ($assign) $this->assertSameCompanyUser($assign);
-        $prio = in_array($this->req->input('priority'), ['low', 'medium', 'high'], true) ? $this->req->input('priority') : 'medium';
+        $prio = in_array($this->req->input('priority'), ['low', 'medium', 'high', 'urgent'], true) ? $this->req->input('priority') : 'medium';
         $id = Db::insert('complaints', ['company_id' => $this->cid, 'ticket_no' => DocNo::next($this->cid, $type === 'maintenance' ? 'MNT' : 'CMP'), 'type' => $type,
             'customer_id' => $this->req->int('customer_id'), 'invoice_id' => $this->req->int('invoice_id'), 'title' => mb_substr($in['title'], 0, 200),
             'description' => $this->req->input('description'), 'priority' => $prio, 'assigned_to' => $assign, 'created_by' => $this->uid(),

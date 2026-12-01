@@ -32,6 +32,7 @@ final class ExpenseController extends Base
                            LEFT JOIN trips t ON t.id = e.trip_id LEFT JOIN vehicles v ON v.id = e.vehicle_id
                           WHERE " . implode(' AND ', $where) . ' ORDER BY e.id DESC LIMIT 1000', $p);
         return ['categories' => $this->categoryNames(), 'items' => $rows, 'can_verify' => $this->canVerify(),
+                'flow' => self::flow($this->cid), 'is_owner' => $this->user['role'] === 'owner',
                 'to_verify' => $this->canVerify() ? (int) Db::value("SELECT COUNT(*) FROM expenses WHERE company_id = ? AND status = 'pending_verification'", [$this->cid]) : 0];
     }
 
@@ -111,7 +112,10 @@ final class ExpenseController extends Base
             'notes' => $this->req->input('notes'), 'created_by' => $this->uid(), 'status' => 'pending_verification']);
         foreach ($bills as $f) Upload::save($f, $this->cid, $this->uid(), 'expense_bill', $id);
         Audit::log($this->cid, $this->uid(), 'expense', $id, 'created', ['amount' => $amount, 'kind' => $kind]);
-        if ($this->canVerify()) {
+        if (self::flow($this->cid) === 'boss') {
+            // current setting: every expense goes straight to the boss for approval
+            $this->toBoss($id);
+        } elseif ($this->canVerify()) {
             // entered by accounts → counts as verified
             $this->markVerified($id, 'Entered by accounts');
         } else {
@@ -135,7 +139,41 @@ final class ExpenseController extends Base
     {
         Db::update('expenses', $id, ['status' => 'pending_approval', 'verified_by' => $this->uid(), 'verified_at' => date('Y-m-d H:i:s'), 'verify_note' => $note]);
         Audit::log($this->cid, $this->uid(), 'expense', $id, 'verified', ['note' => $note]);
-        Docs::submitExpense($this->cid, $id, $this->user);
+        $this->toBoss($id);
+    }
+
+    /** Expense flow setting: 'boss' = straight to the boss · 'accounts_boss' = accounts verify, then the boss approves */
+    public static function flow(int $cid): string
+    {
+        $s = json_decode((string) Db::value('SELECT erp_settings FROM companies WHERE id = ?', [$cid]), true) ?: [];
+        return ($s['expense_flow'] ?? 'boss') === 'accounts_boss' ? 'accounts_boss' : 'boss';
+    }
+
+    /** GET/POST /erp/expense-flow {flow} */
+    public function flowSetting(): array
+    {
+        if ($this->req->method === 'POST') {
+            if ($this->user['role'] !== 'owner') throw HttpError::forbidden('Only the boss can change this');
+            $s = json_decode((string) Db::value('SELECT erp_settings FROM companies WHERE id = ?', [$this->cid]), true) ?: [];
+            $s['expense_flow'] = $this->req->input('flow') === 'accounts_boss' ? 'accounts_boss' : 'boss';
+            Db::exec('UPDATE companies SET erp_settings = ? WHERE id = ?', [json_encode($s), $this->cid]);
+        }
+        return ['flow' => self::flow($this->cid)];
+    }
+
+    /** Put the expense in the boss's "Waiting for boss" list (every expense, whoever entered it). */
+    private function toBoss(int $id): void
+    {
+        $e = Db::one('SELECT * FROM expenses WHERE id = ?', [$id]);
+        $name = Db::value('SELECT name FROM users WHERE id = ?', [$e['created_by']]);
+        $summary = "Expense {$e['exp_no']} · {$e['category']} ₹" . number_format((float) $e['amount']) . " · $name" . ($e['paid_to'] ? " · {$e['paid_to']}" : '');
+        Db::update('expenses', $id, ['status' => 'pending_approval']);
+        Db::exec("UPDATE approvals SET status = 'skipped' WHERE company_id = ? AND doc_type = 'expense' AND doc_id = ? AND status IN ('pending','waiting')", [$this->cid, $id]);
+        Db::insert('approvals', ['company_id' => $this->cid, 'doc_type' => 'expense', 'doc_id' => $id, 'level' => 1, 'approver_role' => 'owner',
+            'status' => 'pending', 'summary' => mb_substr($summary, 0, 255), 'amount' => $e['amount'], 'requested_by' => $e['created_by']]);
+        foreach (array_column(Db::all("SELECT id FROM users WHERE company_id = ? AND role = 'owner' AND is_active = 1", [$this->cid]), 'id') as $o) {
+            \App\Services\Notifier::notify($this->cid, (int) $o, 'approval_needed', 'Expense waiting for your approval', $summary, 'approval', null);
+        }
     }
 
     /** POST /erp/expenses/{id}/verify {ok: bool, note} (+ voice_note) — accounts checks the bill is genuine */

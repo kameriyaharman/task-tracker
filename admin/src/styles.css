@@ -385,12 +385,12 @@ tr.sel td { background: var(--gold-soft) !important; }
 /* touch screens: the real date input covers the box, so a tap opens the calendar wheel */
 .dmy-native.touch { left: 0; top: 0; bottom: auto; width: 100%; height: 100%; opacity: 0; pointer-events: auto; z-index: 2; -webkit-appearance: none; appearance: none; }
 /* urgent tasks: dark red background, white bold text */
-tr.urgent-row td, .bcard.urgent-row { background: #B71C1C !important; color: #fff !important; font-weight: 700 !important; }
+tr.urgent-row td, .bcard.urgent-row { background: #D84343 !important; color: #fff !important; font-weight: 700 !important; }
 tr.urgent-row td *, .bcard.urgent-row * { color: #fff !important; font-weight: 700 !important; }
-tr.urgent-row:hover td { background: #9A1515 !important; }
+tr.urgent-row:hover td { background: #C73636 !important; }
 tr.urgent-row .badge, .bcard.urgent-row .badge, tr.urgent-row .pri, .bcard.urgent-row .pri { background: rgba(255,255,255,.18) !important; border-color: rgba(255,255,255,.5) !important; }
 tr.urgent-row .avatar, .bcard.urgent-row .avatar { box-shadow: 0 0 0 2px #fff; }
-.urgent-banner { background: #B71C1C; color: #fff; font-weight: 800; font-size: 17px; padding: 12px 14px; border-radius: 12px; letter-spacing: .02em; }
+.urgent-banner { background: #D84343; color: #fff; font-weight: 800; font-size: 17px; padding: 12px 14px; border-radius: 12px; letter-spacing: .02em; }
 
 /* ───────── Tally-style tax invoice (print) ───────── */
 .inv-page { background: #e9e5df; min-height: 100vh; padding: 20px 0; }
@@ -471,3 +471,20 @@ tr.urgent-row .avatar, .bcard.urgent-row .avatar { box-shadow: 0 0 0 2px #fff; }
 .ie-words .r { text-align: right; }
 .ie-terms { margin-top: 8px; } .ie-terms summary { cursor: pointer; color: #555; font-size: 13px; }
 @media (max-width: 900px) { .ie-grid td, .ie-grid tr { display: block; width: 100% !important; } .ie-row3, .ie-irn { grid-template-columns: 1fr !important; } .ie-items { display: block; overflow-x: auto; } }
+.prio { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef2f5; color: #455a64; }
+.prio-low { background: #e8f5e9; color: #2e7d32; } .prio-medium { background: #fff4e0; color: #a66300; }
+.prio-high { background: #fdecea; color: #c62828; } .prio-urgent { background: #d84343; color: #fff; font-weight: 800; }
+.tl-title { color: #1D4ED8; font-weight: 700; font-size: 15px; }
+tr.urgent-row .tl-title, .bcard.urgent-row .tl-title { color: #fff !important; }
+.reassign-box { padding: 14px; border: 2px solid #C9963F; background: #fffaf2; }
+.reassign-box .lbl { display: block; font-size: 13px; color: #5b4a36; margin-bottom: 4px; }
+.pen-choice { display: grid; gap: 6px; }
+.pen-choice label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid #e5d9c7; border-radius: 10px; cursor: pointer; background: #fff; }
+.pen-choice label small { display: block; color: #7a6a55; font-size: 12px; }
+.pen-choice label.on { border-color: #2e7d32; background: #f1f8f1; } .pen-choice label.on.bad { border-color: #c62828; background: #fdf0ef; }
+.esc-line { font-size: 13px; color: #a14a00; background: #fff4e5; border-radius: 8px; padding: 6px 10px; }
+.btn.warn { background: #e65100; color: #fff; border-color: #e65100; }
+.esc-cell { font-size: 12.5px; min-width: 120px; }
+.esc-prio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.esc-prio label.prio { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 13px; }
+.esc-prio input { width: 58px; border: 1px solid #d9cdbd; border-radius: 6px; padding: 3px 5px; font: inherit; color: #222; background: #fff; }

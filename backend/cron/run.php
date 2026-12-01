@@ -47,23 +47,31 @@ foreach ($over as $t) {
     }
 }
 
-// 3b. Escalation chain: level 1 → 2 → 3 → 4 as the task stays open past its deadline (hours set in Task rules)
+// 3b. Escalation chain: level 1 → 2 → 3 → 4 as the task stays open past its deadline.
+//     When level 1 fires depends on priority (Task rules: urgent at once, high 2 h, medium 4 h, low 8 h after the deadline).
 foreach (Db::all('SELECT id FROM companies') as $co) {
-    $levels = App\Services\TaskRules::get((int) $co['id'])['escalation'];
-    foreach ($levels as $i => $lv) {
-        $n = $i + 1;
-        $rows = Db::all("SELECT t.* FROM tasks t WHERE t.company_id = ? AND t.status NOT IN ('done','cancelled') AND t.approval_status = 'none'
-                           AND t.escalation_level < ? AND t.due_at < NOW() - INTERVAL ? HOUR", [$co['id'], $n, (int) $lv['after_hours']]);
-        foreach ($rows as $t) {
-            $who = Db::value('SELECT name FROM users WHERE id = ?', [$t['assigned_to']]);
-            $late = (int) floor((time() - strtotime($t['due_at'])) / 3600);
+    $rules = App\Services\TaskRules::get((int) $co['id']);
+    $levels = $rules['escalation'];
+    if (!$levels) continue;
+    $rows = Db::all("SELECT t.* FROM tasks t WHERE t.company_id = ? AND t.status NOT IN ('done','cancelled') AND t.approval_status = 'none'
+                       AND t.due_at IS NOT NULL AND t.due_at < NOW() AND t.escalation_level < ?", [$co['id'], count($levels)]);
+    foreach ($rows as $t) {
+        $lateH = (time() - strtotime($t['due_at'])) / 3600;
+        $th = App\Services\TaskRules::thresholds($rules, (string) $t['priority']);
+        $target = 0;
+        foreach ($th as $i => $h) if ($lateH >= $h) $target = $i + 1;
+        if ($target <= (int) $t['escalation_level']) continue;
+        $who = Db::value('SELECT name FROM users WHERE id = ?', [$t['assigned_to']]);
+        $late = $lateH >= 1 ? floor($lateH) . ' h' : max(1, (int) round($lateH * 60)) . ' min';
+        for ($n = (int) $t['escalation_level'] + 1; $n <= $target; $n++) {
+            $lv = $levels[$n - 1];
             foreach (App\Services\TaskRules::resolve($t, $lv['to']) as $uid) {
                 Db::exec('INSERT IGNORE INTO task_watchers (task_id, user_id, reason) VALUES (?, ?, ?)', [$t['id'], $uid, "L$n"]);
-                Notifier::notify((int) $t['company_id'], $uid, 'task_escalated', "Escalated (level $n): " . $t['title'], "$who · {$late} h late", 'task', (int) $t['id']);
+                Notifier::notify((int) $t['company_id'], $uid, 'task_escalated', "Escalated (level $n): " . $t['title'], "$who · $late late · {$t['priority']}", 'task', (int) $t['id']);
             }
-            Db::exec('UPDATE tasks SET escalation_level = ?, escalated_at = NOW() WHERE id = ?', [$n, $t['id']]);
             Db::insert('task_activity', ['task_id' => $t['id'], 'user_id' => null, 'action' => "escalated to level $n ({$lv['to']})"]);
         }
+        Db::exec('UPDATE tasks SET escalation_level = ?, escalated_at = NOW() WHERE id = ?', [$target, $t['id']]);
     }
 }
 

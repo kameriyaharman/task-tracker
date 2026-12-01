@@ -19,8 +19,30 @@ final class TaskRules
                 ['after_hours' => 24, 'to' => 'dept_head'],
                 ['after_hours' => 48, 'to' => 'owner'],
             ],
+            // first escalation N hours after the deadline, by priority (urgent: 0 = as soon as it is late)
+            'priority_hours' => array_merge(self::PRIORITY_HOURS, array_map('floatval', (array) ($s['task_escalation_priority'] ?? []))),
         ];
     }
+
+    public const PRIORITY_HOURS = ['urgent' => 0, 'high' => 2, 'medium' => 4, 'low' => 8];
+
+    /**
+     * Hours after the deadline at which each escalation level fires, for one priority.
+     * Level 1 at the priority's hours; later levels keep the chain's gaps (urgent: every 1 hour).
+     */
+    public static function thresholds(array $rules, string $priority): array
+    {
+        $lv = $rules['escalation'];
+        if (!$lv) return [];
+        $first = (float) ($rules['priority_hours'][$priority] ?? $rules['priority_hours']['medium'] ?? 4);
+        $base = (float) $lv[0]['after_hours'];
+        $out = [];
+        foreach ($lv as $i => $l) $out[] = $priority === 'urgent' ? $first + $i : $first + ((float) $l['after_hours'] - $base);
+        return $out;
+    }
+
+    private static array $cache = [];
+    public static function cached(int $cid): array { return self::$cache[$cid] ??= self::get($cid); }
 
     public static function save(int $cid, array $in): array
     {
@@ -37,7 +59,13 @@ final class TaskRules
             usort($lv, fn($a, $b) => $a['after_hours'] <=> $b['after_hours']);
             $s['task_escalation'] = $lv;
         }
+        if (isset($in['priority_hours']) && is_array($in['priority_hours'])) {
+            $ph = [];
+            foreach (self::PRIORITY_HOURS as $k => $def) $ph[$k] = max(0, min(240, round((float) ($in['priority_hours'][$k] ?? $def), 2)));
+            $s['task_escalation_priority'] = $ph;
+        }
         Db::exec('UPDATE companies SET erp_settings = ? WHERE id = ?', [json_encode($s), $cid]);
+        unset(self::$cache[$cid]);
         return self::get($cid);
     }
 

@@ -28,7 +28,7 @@ export default function Performance() {
         <div className="grid g21">
           <div className="card" style={{ padding: 6 }}>
             <table className="t">
-              <thead><tr><th>#</th><th>Employee</th><th>Tasks done</th><th>On time</th><th>Attendance</th><th>Manager rating</th><th>Score</th></tr></thead>
+              <thead><tr><th>#</th><th>Employee</th><th>Tasks done</th><th>On time</th><th>Attendance</th><th>Manager rating</th><th title="Tasks taken away because they were not done (−5 each)">Taken away</th><th>Score</th></tr></thead>
               <tbody>
                 {data.rows.map((r: any) => (
                   <tr key={r.user_id}>
@@ -38,6 +38,7 @@ export default function Performance() {
                     <td>{r.on_time_pct}%</td>
                     <td>{r.attendance_pct}%</td>
                     <td>{r.rating} ★</td>
+                    <td>{r.taken_away ? <span style={{ color: '#c62828' }}>{r.taken_away} (−{r.minus_points})</span> : '—'}</td>
                     <td><b style={{ fontSize: 16 }}>{r.score}</b></td>
                   </tr>
                 ))}

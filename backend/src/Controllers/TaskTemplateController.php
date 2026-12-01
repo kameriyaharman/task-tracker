@@ -83,6 +83,6 @@ final class TaskTemplateController extends Controller
     /** PATCH /task-defaults {default_due_hours, task_approval, escalation:[{after_hours,to}]} */
     public function saveDefaults(): array
     {
-        return \App\Services\TaskRules::save($this->cid, $this->req->only(['default_due_hours', 'task_approval', 'escalation'])) + ['targets' => \App\Services\TaskRules::TARGETS];
+        return \App\Services\TaskRules::save($this->cid, $this->req->only(['default_due_hours', 'task_approval', 'escalation', 'priority_hours'])) + ['targets' => \App\Services\TaskRules::TARGETS];
     }
 }

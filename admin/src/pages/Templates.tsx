@@ -81,6 +81,7 @@ function TaskRulesCard() {
   const r = useApi<any>('/task-defaults');
   const people = useApi<any[]>('/employees');
   const [lv, setLv] = useState<any[] | null>(null);
+  const [ph, setPh] = useState<Record<string, any> | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   if (!r.data) return <Loading />;
@@ -104,24 +105,35 @@ function TaskRulesCard() {
         <input type="checkbox" checked={r.data.task_approval} onChange={(e) => save({ task_approval: e.target.checked })} />
         <span><b>Staff task requests need approval</b> — anyone can create a task for a colleague; it reaches them after their manager (or department head / boss, or that person's deputy) approves.</span>
       </label>
-      <h3 style={{ marginTop: 14 }}>Escalation — if a task is still open after its due time</h3>
+      <h3 style={{ marginTop: 14 }}>Escalation — if a task is still not done after its due time</h3>
+      <div className="esc-prio">
+        <span>First escalation (level 1), hours after the due time:</span>
+        {([['urgent', '⚡ Urgent'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] as const).map(([k, label]) => (
+          <label key={k} className={`prio prio-${k}`}>{label}
+            <input type="number" min={0} step={0.5} value={ph?.[k] ?? r.data.priority_hours[k]} onChange={(e) => setPh({ ...(ph ?? r.data.priority_hours), [k]: e.target.value })} /> h</label>
+        ))}
+        {ph && <button className="btn sm" onClick={() => save({ priority_hours: ph }).then(() => setPh(null))}>Save</button>}
+      </div>
+      <p className="muted" style={{ margin: '4px 0 10px' }}>0 = the moment it is late. Urgent tasks then go up one level every hour (to the next person, then the next).</p>
       {levels.map((l: any, i: number) => (
         <div key={i} className="row" style={{ marginBottom: 6, flexWrap: 'wrap' }}>
           <b style={{ width: 62 }}>Level {i + 1}</b>
-          <input className="input" type="number" min={1} style={{ width: 80 }} value={l.after_hours} onChange={(e) => setLv(levels.map((x: any, j: number) => (j === i ? { ...x, after_hours: +e.target.value } : x)))} />
-          <span>hours late → tell</span>
+          {i === 0 ? <span>at the time above → tell</span> : <>
+            <input className="input" type="number" min={1} style={{ width: 80 }} value={l.after_hours - levels[0].after_hours}
+              onChange={(e) => setLv(levels.map((x: any, j: number) => (j === i ? { ...x, after_hours: levels[0].after_hours + Math.max(1, +e.target.value) } : x)))} />
+            <span>hours after level 1 → tell</span></>}
           <select className="input" style={{ width: 200 }} value={l.to} onChange={(e) => setLv(levels.map((x: any, j: number) => (j === i ? { ...x, to: e.target.value } : x)))}>
             {targets.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             {(people.data ?? []).map((p) => <option key={p.id} value={`user:${p.id}`}>{p.name}</option>)}
           </select>
-          <button className="link" onClick={() => setLv(levels.filter((_: any, j: number) => j !== i))}>✕</button>
+          {i > 0 && <button className="link" onClick={() => setLv(levels.filter((_: any, j: number) => j !== i))}>✕</button>}
         </div>
       ))}
       <div className="row">
         {levels.length < 4 && <button className="btn ghost sm" onClick={() => setLv([...levels, { after_hours: (levels[levels.length - 1]?.after_hours ?? 0) + 24, to: 'owner' }])}>+ Add level</button>}
         {lv && <button className="btn sm" onClick={() => save({ escalation: lv }).then(() => setLv(null))}>Save escalation</button>}
       </div>
-      <p className="muted" style={{ marginBottom: 0 }}>Each level gets a notification and can open the task; the task shows "Escalated · level N".</p>
+      <p className="muted" style={{ marginBottom: 0 }}>Each level gets a notification and can open the task — and can <b>🔁 Reassign</b> it to someone else. Tasks list → <b>Escalated</b> tab shows them.</p>
     </div>
   );
 }

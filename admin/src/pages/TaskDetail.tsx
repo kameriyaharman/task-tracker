@@ -4,7 +4,60 @@ import { useApi } from '../hooks';
 import { dueLabel, timeOf, dateOf } from '../format';
 import { Drawer, ErrorBox, Icon, Loading, Pri, TaskStatus } from '../ui';
 import TaskForm from './TaskForm';
-import { DecisionModal } from '../erp/common';
+import { DecisionModal, Select } from '../erp/common';
+import { DateInput } from '../dateinput';
+
+/** Give a stuck / late task to someone else; choose whether it counts against the first person's score. */
+function ReassignBox({ t, onDone, onCancel }: { t: any; onDone: (x: any) => void; onCancel: () => void }) {
+  const people = useApi<any[]>('/employees');
+  const late = t.is_overdue;
+  const def = () => { const d = new Date(Date.now() + 4 * 3600e3); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const [to, setTo] = useState('');
+  const [reason, setReason] = useState('');
+  const [pen, setPen] = useState<boolean | null>(null);
+  const [due, setDue] = useState(late ? def() : '');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = (people.data ?? []).filter((p) => p.id !== t.assigned_to);
+  const dept = t.department_id ? list.filter((p) => String(p.department_id) === String(t.department_id)) : [];
+  const save = async () => {
+    if (!to) return setErr('Choose who should do it now');
+    if (pen === null) return setErr(`Choose: should ${t.assignee_name.split(' ')[0]}'s score go down or not?`);
+    setBusy(true); setErr(null);
+    try { onDone(await api(`/tasks/${t.id}/reassign`, { body: { to_user: +to, reason, penalize: pen, due_at: due || undefined } })); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card reassign-box">
+      <h3 style={{ marginTop: 0 }}>🔁 Give this task to someone else</h3>
+      <ErrorBox msg={err} />
+      <label className="lbl">Now with: <b>{t.assignee_name}</b> → give to</label>
+      <Select value={to} onChange={setTo} placeholder="Choose person"
+        options={[...dept, ...list.filter((p) => !dept.includes(p))].map((p) => ({ id: p.id, name: p.name, sub: p.department_name ?? '' }))} />
+      <label className="lbl" style={{ marginTop: 10 }}>Why was it not done by {t.assignee_name.split(' ')[0]}?</label>
+      <div className="pen-choice">
+        <label className={pen === true ? 'on bad' : ''}><input type="radio" checked={pen === true} onChange={() => setPen(true)} />
+          <span><b>Their fault</b> — careless / did not do it<small>Score goes down (−5 this month)</small></span></label>
+        <label className={pen === false ? 'on' : ''}><input type="radio" checked={pen === false} onChange={() => setPen(false)} />
+          <span><b>Not their fault</b> — we sent them on other work<small>No score cut</small></span></label>
+      </div>
+      <input className="input" style={{ marginTop: 8 }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Note (optional) — e.g. sent to site all day" />
+      <label className="lbl" style={{ marginTop: 10 }}>New deadline {late ? '(old one has passed)' : '(leave blank to keep the same)'}</label>
+      <DateInput withTime value={due} onChange={(e) => setDue(e.target.value)} />
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Reassign'}</button>
+        <button className="btn ghost sm" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** "in 2 h" / "at 05:30 PM" for the next escalation */
+export const escWhen = (at: string) => {
+  const m = Math.round((new Date(at.replace(' ', 'T')).getTime() - Date.now()) / 60000);
+  if (m <= 0) return 'any minute now';
+  return m < 60 ? `in ${m} min` : m < 48 * 60 ? `in ${Math.round(m / 60)} h` : `on ${dueLabel(at)}`;
+};
 
 /** WhatsApp share link — opens WhatsApp with the task text for the assignee. */
 export const waLink = (t: any) => {
@@ -107,6 +160,7 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
   const [step, setStep] = useState('');
   const [note] = useState('');
   const [decide, setDecide] = useState<boolean | null>(null);
+  const [reassigning, setReassigning] = useState(false);
 
   const act = async (path: string, body?: Record<string, unknown>, method = 'POST') => {
     setErr(null);
@@ -148,6 +202,7 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
           {t.watchers?.length > 0 && <div className="muted">Also watching: {t.watchers.map((w: any) => `${w.name.split(' ')[0]} (${w.reason})`).join(', ')}</div>}
           <h2 style={{ fontSize: 19, margin: 0 }}>{t.title}</h2>
           <div className="muted">{t.assignee_name} · by {t.assigner_name} · due {dueLabel(t.due_at)}</div>
+          {open && (t.escalated_to || t.next_escalation_at) && <div className="esc-line">{t.escalated_to ? <>⬆ Escalated to <b>{t.escalated_to}</b>. </> : null}{t.next_escalation_at ? <>Next escalation {escWhen(t.next_escalation_at)}.</> : null}</div>}
           {t.description && <p style={{ margin: 0 }}>{t.description}</p>}
           {t.proof_type && <div className="muted">Proof needed: <b>{t.proof_type.split(',').join(' + ')}</b></div>}
 
@@ -208,6 +263,7 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
 
           {decide !== null && <DecisionModal title={decide ? 'Approve task request' : 'Reject task request'} approve={decide} url={`/tasks/${t.id}/${decide ? 'approve' : 'reject'}`}
             onClose={() => setDecide(null)} onDone={() => { api<any>(`/tasks/${t.id}`).then(setData); onChanged(); }} />}
+          {reassigning && t.can_reassign && <ReassignBox t={t} onCancel={() => setReassigning(false)} onDone={(x) => { setData(x); setReassigning(false); onChanged(); }} />}
           {completing && open && <CompleteBox t={t} onCancel={() => setCompleting(false)} onDone={(x) => { setData(x); setCompleting(false); onChanged(); }} />}
 
           {!completing && (
@@ -221,6 +277,7 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
               {open && !t.proof_type && <button className="btn ghost sm" onClick={() => setCompleting(true)}>Complete + photo</button>}
               {t.status === 'done' && t.can_manage && <button className="btn ghost sm" onClick={() => act(`/tasks/${t.id}/reopen`)}>Reopen</button>}
               <a className="btn ghost sm wa" href={waLink(t)} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={13} /> WhatsApp</a>
+              {t.can_reassign && !reassigning && <button className={`btn sm ${t.is_overdue ? 'warn' : 'ghost'}`} onClick={() => setReassigning(true)}>🔁 Reassign</button>}
               {t.can_manage && <button className="btn ghost sm" onClick={() => setEditing(true)}>Edit</button>}
               {t.can_manage && open && <button className="btn danger sm" onClick={() => confirm('Delete this task?') && api(`/tasks/${t.id}`, { method: 'DELETE' }).then(() => { onChanged(); onClose(); })}>Delete</button>}
             </div>

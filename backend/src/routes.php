@@ -22,6 +22,7 @@ $r->get('/task-approvals', [C\TaskController::class, 'approvals']);
 $r->post('/tasks/handover', [C\TaskController::class, 'handover']);
 $r->get('/tasks/handovers', [C\TaskController::class, 'handovers']);
 $r->post('/tasks/handovers/{id}/return', [C\TaskController::class, 'handBack']);
+$r->post('/tasks/{id}/reassign', [C\TaskController::class, 'reassign']);
 $r->post('/tasks/{id}/approve', [C\TaskController::class, 'approve']);
 $r->post('/tasks/{id}/reject', [C\TaskController::class, 'reject']);
 $r->get('/tasks/{id}', [C\TaskController::class, 'show']);
@@ -214,6 +215,8 @@ $r->get('/erp/returns', [E\ReturnController::class, 'index']);
 $r->post('/erp/returns', [E\ReturnController::class, 'store']);
 $r->get('/erp/returns/{id}', [E\ReturnController::class, 'show']);
 
+$r->get('/erp/expense-flow', [E\ExpenseController::class, 'flowSetting']);
+$r->post('/erp/expense-flow', [E\ExpenseController::class, 'flowSetting']);
 $r->get('/erp/expenses', [E\ExpenseController::class, 'index']);
 $r->post('/erp/expenses', [E\ExpenseController::class, 'store']);
 $r->get('/erp/expenses/{id}', [E\ExpenseController::class, 'show']);

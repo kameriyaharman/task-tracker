@@ -237,13 +237,13 @@ export function Complaints() {
       <Tabs value={tab} onChange={setTab} tabs={[['open', 'Open'], ['maintenance', 'Shop maintenance'], ['resolved', 'Resolved'], ['all', 'All'], ['analysis', '📊 Analysis']]} />
       {tab === 'analysis' ? <ComplaintAnalysis /> : <DataTable rows={list.data} onRow={w ? (r) => setEdit({ ...r }) : undefined} cols={[
         ['Ticket', (r) => r.ticket_no], ['Type', (r) => (r.type === 'maintenance' ? 'Maintenance' : 'Customer')], ['Issue', (r) => <>{r.title}<div className="muted">{[r.category, r.product_name, r.customer_name, r.invoice_no].filter(Boolean).join(' · ')}{+r.lessons ? ' · 📘 lesson saved' : ''}</div></>],
-        ['Priority', (r) => <St s={r.priority === 'high' ? 'rejected' : r.priority} />], ['Assigned', (r) => r.assigned_name ?? '—'], ['Opened', (r) => d8(r.created_at)], ['Status', (r) => <St s={r.status} />],
+        ['Priority', (r) => <span className={`prio prio-${r.priority}`}>{r.priority === 'urgent' ? '⚡ Urgent' : r.priority === 'high' ? 'High' : r.priority === 'low' ? 'Low' : 'Medium'}</span>], ['Assigned', (r) => r.assigned_name ?? '—'], ['Opened', (r) => d8(r.created_at)], ['Status', (r) => <St s={r.status} />],
       ]} />}
       {f && (
         <Drawer title="New ticket" onClose={() => setF(null)} modal>
           <div className="grid g2">
             <Field label="Type"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="customer">Customer complaint</option><option value="maintenance">Shop maintenance (AC, lift, electrical…)</option></select></Field>
-            <Field label="Priority"><select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></Field>
+            <Field label="Priority"><select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">⚡ Urgent</option></select></Field>
             {f.type === 'customer' && <Field label="Customer"><PartySelect entity="customers" value={f.customer_id} onChange={(v) => setF({ ...f, customer_id: v })} /></Field>}
             <Field label="Assign to"><Select value={f.assigned_to} onChange={(v) => setF({ ...f, assigned_to: v })} options={meta?.users ?? []} /></Field>
             <Field label="What kind of problem"><select value={f.category ?? ''} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="">Choose…</option>{CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>

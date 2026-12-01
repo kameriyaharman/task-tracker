@@ -45,7 +45,7 @@ export default function AddExpense() {
         ? { kind, vehicle_id: vehicle, odo_start: odoS || undefined, odo_end: odoE || undefined, km: odoS && odoE ? undefined : km, gps_km: gps ?? undefined, notes: note, trip_id: trip ?? undefined }
         : { kind, category: cat, amount, merchant, paid_to: paidTo, mode, reimburse: reimburse ? 1 : 0, notes: note, trip_id: trip ?? undefined };
       await api('/erp/expenses', { body: form(fields, { bills }) });
-      setOk('Sent to accounts for checking');
+      setOk(list.data?.flow === 'accounts_boss' ? 'Sent to accounts for checking' : 'Sent to the boss for approval');
       setAmount(''); setPaidTo(''); setMerchant(''); setNote(''); setBills([]); setOdoS(''); setOdoE(''); setKm(''); setGps(null);
       list.reload(); adv.reload();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -104,7 +104,7 @@ export default function AddExpense() {
           {bills.map((p, i) => <Image key={i} source={{ uri: p.uri }} style={{ width: 56, height: 56, borderRadius: 8 }} />)}
           <Button small variant="ghost" title={kind === 'mileage' ? '📷 Meter photo' : '📷 Bill photo'} onPress={async () => { const p = await takePhoto(); if (p) setBills([...bills, p]); }} />
         </Row>
-        <Button title="Send to accounts" loading={busy} style={{ marginTop: 12 }}
+        <Button title={list.data?.flow === 'accounts_boss' ? 'Send to accounts' : 'Send for approval'} loading={busy} style={{ marginTop: 12 }}
           disabled={kind === 'mileage' ? !vehicle || kmVal <= 0 : !cat || !(Number(amount) > 0)} onPress={save} />
       </Card>
 

@@ -89,6 +89,8 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
   useEffect(() => { if (!dueTouched && defaults.data) setF((s) => ({ ...s, due_at: plusHours(defaults.data!.default_due_hours) })); }, [defaults.data]); // eslint-disable-line
 
   const visiblePeople = useMemo(() => (people.data ?? []).filter((p) => !f.department_id || String(p.department_id) === f.department_id), [people.data, f.department_id]);
+  const otherPeople = useMemo(() => (people.data ?? []).filter((p) => f.department_id && String(p.department_id) !== f.department_id), [people.data, f.department_id]);
+  const [showAll, setShowAll] = useState(false);
   const nameOf = (id: string) => people.data?.find((p) => String(p.id) === id)?.name ?? '';
   const togglePerson = (id: string) => {
     setErrors((e) => ({ ...e, assigned_to: '' }));
@@ -239,7 +241,19 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
       )}
 
       <F label="Department">
-        <select value={f.department_id} onChange={(e) => set('department_id', e.target.value)}>
+        <select value={f.department_id} onChange={(e) => {
+          const d = e.target.value;
+          set('department_id', d);
+          // keep only people who are in the new department — the person must be chosen again
+          if (d) {
+            const inDept = new Set((people.data ?? []).filter((p) => String(p.department_id) === d).map((p) => String(p.id)));
+            setAssignees((a) => {
+              const keep = a.filter((x) => inDept.has(x));
+              if (keep.length < a.length) setErrors((er) => ({ ...er, assigned_to: `Choose who in ${depts.data?.find((x) => String(x.id) === d)?.name ?? 'this department'} will do it` }));
+              return keep;
+            });
+          }
+        }}>
           <option value="">All departments</option>
           {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
@@ -264,6 +278,23 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
           ))}
           {!visiblePeople.length && <span className="muted">No one in this department</span>}
         </div>
+        {f.department_id && otherPeople.length > 0 && (showAll ? (
+          <>
+            <div className="muted" style={{ fontSize: 12.5, margin: '8px 0 4px' }}>People in other departments</div>
+            <div className="people-pick">
+              {otherPeople.map((p) => (
+                <label key={p.id} className={assignees.includes(String(p.id)) ? 'on' : ''}>
+                  <input type={task ? 'radio' : 'checkbox'} checked={assignees.includes(String(p.id))} onChange={() => {
+                    togglePerson(String(p.id));
+                    // one person from another department → the task moves to their department
+                    if (task && p.department_id) set('department_id', String(p.department_id));
+                  }} />
+                  {p.name}{p.id === me?.id ? ' (me)' : ''}<small>{p.department_name ?? ''}</small>
+                </label>
+              ))}
+            </div>
+          </>
+        ) : <button type="button" className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => setShowAll(true)}>+ Show people from other departments ({otherPeople.length})</button>)}
       </F>
 
       <div className="grid g2">

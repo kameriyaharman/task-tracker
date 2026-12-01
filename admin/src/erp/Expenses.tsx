@@ -28,7 +28,14 @@ export function Expenses() {
         <button className="btn ghost" onClick={() => setForm('mileage')}>🛵 Mileage (km)</button>
         <button className="btn" onClick={() => setForm('expense')}><Icon name="plus" /> Add expense</button>
       </div>} />
-      <div className="goal-help">Flow: staff add expense with bill photo (or km for mileage) → <b>Accounts verifies</b> the bill is genuine → <b>Boss approves</b> → counted. Money given in advance and trips are tracked below.</div>
+      <div className="goal-help between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span>{list.data?.flow === 'accounts_boss'
+          ? <>Flow: staff add expense with bill photo → <b>Accounts verifies</b> the bill → <b>Boss approves</b> (Approvals → Waiting for boss) → counted.</>
+          : <>Flow: every expense goes <b>straight to the boss</b> (Approvals → Waiting for boss) → approved → counted.</>}</span>
+        {list.data?.is_owner && <label className="row" style={{ gap: 6 }}>Flow
+          <select value={list.data.flow} onChange={(e) => api('/erp/expense-flow', { body: { flow: e.target.value } }).then(() => list.reload())}>
+            <option value="boss">Straight to boss</option><option value="accounts_boss">Accounts verify → boss</option></select></label>}
+      </div>
       <Tabs value={tab} onChange={setTab} tabs={[['all', 'All'], ...(list.data?.can_verify ? [['verify', `To verify (${list.data?.to_verify ?? 0})`]] as [string, string][] : []), ['mine', 'Mine'], ['mileage', 'Mileage'], ['advances', 'Advances & balances'], ['trips', 'Trips'], ['setup', 'Vehicles & categories']]} />
       {['all', 'verify', 'mine', 'mileage'].includes(tab) && (
         <>
@@ -128,7 +135,7 @@ function ExpenseForm({ kind, onClose, onSaved }: { kind: string; onClose: () => 
         </div>
       </div>
       <Field label="Description"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder={kind === 'mileage' ? 'Delivery to Sector 32, Dharuhera site' : ''} /></Field>
-      <button className="btn" disabled={a.busy || (kind === 'mileage' ? !f.vehicle_id || km <= 0 : !f.category || !(Number(f.amount) > 0))} onClick={save}>Save & send to accounts</button>
+      <button className="btn" disabled={a.busy || (kind === 'mileage' ? !f.vehicle_id || km <= 0 : !f.category || !(Number(f.amount) > 0))} onClick={save}>{cats.data?.flow === 'accounts_boss' ? 'Save & send to accounts' : 'Save & send to boss for approval'}</button>
     </Drawer>
   );
 }

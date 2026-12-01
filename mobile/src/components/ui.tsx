@@ -197,7 +197,7 @@ export function TaskCard({ t }: { t: any }) {
   if (urgent) {
     const W = { color: '#fff', fontWeight: '700' as const };
     return (
-      <Card onPress={() => router.push(`/task/${t.id}`)} style={{ backgroundColor: '#B71C1C', borderColor: '#B71C1C', marginBottom: 10 }}>
+      <Card onPress={() => router.push(`/task/${t.id}`)} style={{ backgroundColor: '#D84343', borderColor: '#D84343', marginBottom: 10 }}>
         <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <Text style={{ ...W, fontSize: 16, flex: 1 }} numberOfLines={2}>🚨 {t.title}</Text>
           <Text style={{ ...W, fontSize: 12, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' }}>{label}</Text>

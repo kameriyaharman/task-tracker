@@ -16,7 +16,9 @@ final class TaskController extends Controller
             "SELECT t.*, ua.name AS assignee_name, ua.mobile AS assignee_mobile, ub.name AS assigner_name, d.name AS department_name,
                     (SELECT COUNT(*) FROM task_checklist c WHERE c.task_id = t.id) AS checklist_total,
                     (SELECT COUNT(*) FROM task_checklist c WHERE c.task_id = t.id AND c.is_done = 1) AS checklist_done,
-                    r.frequency AS repeat_frequency
+                    r.frequency AS repeat_frequency,
+                    (SELECT GROUP_CONCAT(DISTINCT eu.name ORDER BY tw.reason SEPARATOR ', ') FROM task_watchers tw JOIN users eu ON eu.id = tw.user_id
+                      WHERE tw.task_id = t.id AND tw.reason LIKE 'L%') AS escalated_to
                FROM tasks t
                JOIN users ua ON ua.id = t.assigned_to
                JOIN users ub ON ub.id = t.assigned_by
@@ -41,6 +43,13 @@ final class TaskController extends Controller
         $t['assignee_initials'] = MeController::initials($t['assignee_name'] ?? '');
         foreach (['id', 'assigned_to', 'assigned_by', 'checklist_total', 'checklist_done'] as $k) if (isset($t[$k])) $t[$k] = (int) $t[$k];
         $t['send_whatsapp'] = (bool) ($t['send_whatsapp'] ?? false);
+        // when the next escalation fires (Escalation column)
+        $t['next_escalation_at'] = null;
+        if ($open && $due && isset($t['company_id']) && ($t['approval_status'] ?? 'none') === 'none') {
+            $th = \App\Services\TaskRules::thresholds(\App\Services\TaskRules::cached((int) $t['company_id']), (string) $t['priority']);
+            $lvl = (int) ($t['escalation_level'] ?? 0);
+            if (isset($th[$lvl])) $t['next_escalation_at'] = date('Y-m-d H:i:s', $due + (int) round($th[$lvl] * 3600));
+        }
         return $t;
     }
 
@@ -90,9 +99,11 @@ final class TaskController extends Controller
         }
 
         $open = "t.status NOT IN ('done','cancelled')";
+        // managers' views: Overdue = late but not escalated yet; Escalated = already gone up. A person's own list keeps every late task in Overdue.
+        $notEsc = $scope === 'to_me' ? '' : ' AND t.escalation_level = 0';
         switch ($q['filter'] ?? 'all') {
             case 'today': $where[] = "DATE(t.due_at) = CURDATE()"; break;
-            case 'overdue': $where[] = "$open AND t.due_at < NOW()"; break;
+            case 'overdue': $where[] = "$open AND t.due_at < NOW()$notEsc"; break;
             case 'upcoming': $where[] = "$open AND DATE(t.due_at) > CURDATE()"; break;
             case 'done': $where[] = "t.status = 'done'"; break;
             case 'open': $where[] = $open; break;
@@ -115,7 +126,9 @@ final class TaskController extends Controller
         [$per, $off, $page] = $this->paginate();
         $w = implode(' AND ', $where);
         // Overdue first, then by due time; done items newest-completed first.
-        $order = ($q['filter'] ?? '') === 'done' ? 't.completed_at DESC' : "($open AND t.due_at < NOW()) DESC, ISNULL(t.due_at), t.due_at";
+        // urgent first, then escalated, then overdue, then by due time; done items newest-completed first.
+        $order = ($q['filter'] ?? '') === 'done' ? 't.completed_at DESC'
+            : "($open AND t.priority = 'urgent') DESC, ($open AND t.escalation_level > 0) DESC, ($open AND t.due_at < NOW()) DESC, ISNULL(t.due_at), t.due_at";
         $items = self::fetchList($this->cid, $w, $p, $order, $per, $off);
 
         // tab counters for the chips (Today 5 · Overdue 2 …) within the chosen scope
@@ -123,7 +136,8 @@ final class TaskController extends Controller
         $scopeParams = array_slice($p, 0, $scope === 'team' ? count(Auth::teamIds($this->user)) : ($scope === 'by_me' ? 1 : 3));
         $c = Db::one("SELECT COUNT(*) AS all_,
                 SUM(DATE(t.due_at) = CURDATE()) AS today,
-                SUM($open AND t.due_at < NOW()) AS overdue,
+                SUM($open AND t.due_at < NOW()$notEsc) AS overdue,
+                SUM($open AND t.escalation_level > 0) AS escalated,
                 SUM($open AND DATE(t.due_at) > CURDATE()) AS upcoming,
                 SUM(t.status = 'done') AS done,
                 SUM(t.recurring_rule_id IS NOT NULL) AS recurring
@@ -131,7 +145,7 @@ final class TaskController extends Controller
 
         return ['items' => $items, 'page' => $page, 'counts' => array_map('intval', [
             'all' => $c['all_'], 'today' => $c['today'], 'overdue' => $c['overdue'],
-            'upcoming' => $c['upcoming'], 'done' => $c['done'], 'recurring' => $c['recurring'],
+            'upcoming' => $c['upcoming'], 'done' => $c['done'], 'recurring' => $c['recurring'], 'escalated' => $c['escalated'],
         ])];
     }
 
@@ -147,6 +161,8 @@ final class TaskController extends Controller
         $t['activity'] = Db::all('SELECT a.action, a.meta, a.created_at, u.name AS user_name FROM task_activity a
                                 LEFT JOIN users u ON u.id = a.user_id WHERE a.task_id = ? ORDER BY a.id', [$t['id']]);
         $t['can_manage'] = $this->canManage($t);
+        $t['can_reassign'] = !in_array($t['status'], ['done', 'cancelled'], true) && ($t['can_manage'] || $this->user['role'] === 'owner'
+            || (bool) Db::value("SELECT 1 FROM task_watchers WHERE task_id = ? AND user_id = ? AND reason LIKE 'L%'", [$t['id'], $this->uid()]));
         $t['approver_name'] = $t['approver_id'] ? Db::value('SELECT name FROM users WHERE id = ?', [$t['approver_id']]) : null;
         $t['approved_by_name'] = $t['approved_by'] ? Db::value('SELECT name FROM users WHERE id = ?', [$t['approved_by']]) : null;
         $t['can_approve'] = $t['approval_status'] === 'pending' && \App\Services\TaskRules::canApprove($this->user, $t['approver_id'] ? (int) $t['approver_id'] : null);
@@ -564,6 +580,41 @@ final class TaskController extends Controller
         }
         Notifier::notify($this->cid, (int) $t['assigned_by'], $ok ? 'approval_done' : 'approval_rejected',
             ($ok ? 'Task approved: ' : 'Task request rejected: ') . $t['title'], $ok ? "By {$this->user['name']}$behalf" : $note, 'task', $t['id']);
+        return $this->show();
+    }
+
+    /**
+     * POST /tasks/{id}/reassign {to_user, reason, penalize, due_at?}
+     * Give a stuck / late task to someone else. "penalize" = it was the person's fault → minus points in their monthly score;
+     * otherwise (they were sent on other work) the score is not touched.
+     */
+    public function reassign(): array
+    {
+        $t = $this->load($this->param('id'));
+        $watcher = (bool) Db::value("SELECT 1 FROM task_watchers WHERE task_id = ? AND user_id = ? AND reason LIKE 'L%'", [$t['id'], $this->uid()]);
+        if (!$this->canManage($t) && !$watcher && $this->user['role'] !== 'owner') throw HttpError::forbidden('Only the person who assigned it, their manager or the boss can reassign');
+        if (in_array($t['status'], ['done', 'cancelled'], true)) throw HttpError::badRequest('This task is already closed');
+        $to = $this->req->int('to_user');
+        if (!$to) throw HttpError::badRequest('Missing fields: to_user — choose who should do it now');
+        if ($to === $t['assigned_to']) throw HttpError::badRequest('This task is already with that person — choose someone else');
+        $this->assertSameCompanyUser($to);
+        $reason = mb_substr(trim((string) $this->req->input('reason')), 0, 250);
+        $penalize = filter_var($this->req->input('penalize'), FILTER_VALIDATE_BOOLEAN);
+        $fromName = $t['assignee_name'];
+        $toName = (string) Db::value('SELECT name FROM users WHERE id = ?', [$to]);
+        $due = $this->req->input('due_at');
+        $data = ['assigned_to' => $to, 'escalation_level' => 0, 'escalated_at' => null, 'reminder_sent_at' => null];
+        if ($due) $data['due_at'] = date('Y-m-d H:i:s', strtotime((string) $due));
+        Db::tx(function () use ($t, $to, $data, $penalize, $reason, $fromName, $toName) {
+            Db::update('tasks', $t['id'], $data, $this->cid);
+            Db::exec('UPDATE task_checklist SET assigned_to = ? WHERE task_id = ? AND assigned_to = ? AND is_done = 0', [$to, $t['id'], $t['assigned_to']]);
+            Db::exec("DELETE FROM task_watchers WHERE task_id = ? AND reason LIKE 'L%'", [$t['id']]);
+            if ($penalize) Db::insert('task_penalties', ['company_id' => $this->cid, 'user_id' => $t['assigned_to'], 'task_id' => $t['id'], 'points' => 5,
+                'reason' => $reason ?: 'Task not done — reassigned', 'created_by' => $this->uid()]);
+            $this->log($t['id'], "reassigned: $fromName → $toName" . ($penalize ? ' (score reduced)' : ' (no score cut)') . ($reason ? " — $reason" : ''));
+        });
+        Notifier::notify($this->cid, $to, 'task_assigned', "{$this->user['name']} gave you a task", $t['title'], 'task', $t['id']);
+        Notifier::notify($this->cid, (int) $t['assigned_to'], 'task_assigned', 'Task moved to ' . $toName, $t['title'] . ($penalize ? ' · counted as not done' : ''), 'task', $t['id']);
         return $this->show();
     }
 
