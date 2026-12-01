@@ -261,6 +261,7 @@ export function ErpReports() {
 const LEDGER_LABELS: Record<string, string> = {
   sales: 'Sales ledger', purchase: 'Purchase ledger', cash: 'Cash', bank: 'Bank', cgst_out: 'Output CGST', sgst_out: 'Output SGST', cgst_in: 'Input CGST', sgst_in: 'Input SGST',
   discount: 'Discount', expense: 'Expenses', sales_return: 'Sales return', purchase_return: 'Purchase return', walkin: 'Walk-in customer ledger',
+  igst_out: 'Output IGST (other-state sale)', igst_in: 'Input IGST (other-state purchase)', charges: 'Handling / transport charges on bills', round_off: 'Round off',
 };
 export function TallySync() {
   const s = useApi<any>('/erp/tally/settings');

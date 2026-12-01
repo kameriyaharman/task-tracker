@@ -18,8 +18,18 @@ final class Tally
         'sales' => 'Sales', 'purchase' => 'Purchase', 'cash' => 'Cash', 'bank' => 'Bank',
         'cgst_out' => 'Output CGST', 'sgst_out' => 'Output SGST', 'cgst_in' => 'Input CGST', 'sgst_in' => 'Input SGST',
         'discount' => 'Discount Allowed', 'expense' => 'Office Expenses', 'sales_return' => 'Sales Return', 'purchase_return' => 'Purchase Return',
-        'walkin' => 'Cash Customer',
+        'walkin' => 'Cash Customer', 'igst_out' => 'Output IGST', 'igst_in' => 'Input IGST',
+        'charges' => 'Freight & Handling Charges', 'round_off' => 'Round Off',
     ];
+
+    /** true when the party is in another state than our shop (Business profile → State) → IGST instead of CGST + SGST */
+    private static function inter(int $cid, ?string $partyState): bool
+    {
+        $s = json_decode((string) Db::value('SELECT erp_settings FROM companies WHERE id = ?', [$cid]), true) ?: [];
+        $our = strtolower(trim((string) ($s['profile']['state'] ?? '')));
+        $their = strtolower(trim((string) $partyState));
+        return $our !== '' && $their !== '' && $our !== $their;
+    }
 
     public static function enqueue(int $cid, string $refType, int $refId, string $voucherType): void
     {
@@ -86,25 +96,38 @@ final class Tally
 
         switch ($q['ref_type']) {
             case 'sales_invoice':
-                $doc = Db::one('SELECT s.*, c.name AS cname, c.gstin FROM sales_docs s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?', [$q['ref_id']]);
+                $doc = Db::one('SELECT s.*, c.name AS cname, c.gstin, c.state AS cstate FROM sales_docs s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?', [$q['ref_id']]);
                 $party = $doc['cname'] ?: $L['walkin'];
                 $masters = self::ledgerMaster($party, 'Sundry Debtors', $doc['gstin'] ?? null);
                 $taxable = (float) $doc['subtotal'] - (float) $doc['discount'];
-                $half = round((float) $doc['tax'] / 2, 2);
-                $lines = [self::line($party, (float) $doc['total'], true, true, $doc['doc_no']), self::line($L['sales'], $taxable, false),
-                          self::line($L['cgst_out'], $half, false), self::line($L['sgst_out'], round((float) $doc['tax'] - $half, 2), false)];
-                $diff = round((float) $doc['total'] - $taxable - (float) $doc['tax'], 2); // round-off
-                if (abs($diff) >= 0.01) $lines[] = self::line('Round Off', abs($diff), $diff < 0);
+                $charges = (float) ($doc['charges_total'] ?? 0);
+                $lines = [self::line($party, (float) $doc['total'], true, true, $doc['doc_no']), self::line($L['sales'], $taxable, false)];
+                if (self::inter($cid, $doc['cstate'] ?? null)) {
+                    $lines[] = self::line($L['igst_out'], (float) $doc['tax'], false);
+                } else {
+                    $half = round((float) $doc['tax'] / 2, 2);
+                    $lines[] = self::line($L['cgst_out'], $half, false);
+                    $lines[] = self::line($L['sgst_out'], round((float) $doc['tax'] - $half, 2), false);
+                }
+                if ($charges > 0) $lines[] = self::line($L['charges'], $charges, false);
+                $diff = round((float) $doc['total'] - $taxable - (float) $doc['tax'] - $charges, 2); // round-off
+                if (abs($diff) >= 0.01) $lines[] = self::line($L['round_off'], abs($diff), $diff < 0);
                 return [self::envelope($company, $masters, 'All Masters'), self::envelope($company, self::voucher($rid, 'Sales', $doc['doc_date'], $doc['doc_no'], $party, 'App invoice ' . $doc['doc_no'], $lines))];
 
             case 'grn':
-                $g = Db::one('SELECT g.*, v.name AS vname, v.gstin FROM grns g JOIN vendors v ON v.id = g.vendor_id WHERE g.id = ?', [$q['ref_id']]);
+                $g = Db::one('SELECT g.*, v.name AS vname, v.gstin, v.state AS vstate FROM grns g JOIN vendors v ON v.id = g.vendor_id WHERE g.id = ?', [$q['ref_id']]);
                 $masters = self::ledgerMaster($g['vname'], 'Sundry Creditors', $g['gstin']);
-                $half = round((float) $g['tax'] / 2, 2);
-                $lines = [self::line($L['purchase'], (float) $g['subtotal'], true), self::line($L['cgst_in'], $half, true),
-                          self::line($L['sgst_in'], round((float) $g['tax'] - $half, 2), true), self::line($g['vname'], (float) $g['total'], false, true, $g['bill_no'] ?: $g['grn_no'])];
+                $lines = [self::line($L['purchase'], (float) $g['subtotal'], true)];
+                if (self::inter($cid, $g['vstate'] ?? null)) {
+                    $lines[] = self::line($L['igst_in'], (float) $g['tax'], true);
+                } else {
+                    $half = round((float) $g['tax'] / 2, 2);
+                    $lines[] = self::line($L['cgst_in'], $half, true);
+                    $lines[] = self::line($L['sgst_in'], round((float) $g['tax'] - $half, 2), true);
+                }
+                $lines[] = self::line($g['vname'], (float) $g['total'], false, true, $g['bill_no'] ?: $g['grn_no']);
                 $diff = round((float) $g['total'] - (float) $g['subtotal'] - (float) $g['tax'], 2);
-                if (abs($diff) >= 0.01) $lines[] = self::line('Round Off', abs($diff), $diff > 0);
+                if (abs($diff) >= 0.01) $lines[] = self::line($L['round_off'], abs($diff), $diff > 0);
                 return [self::envelope($company, $masters, 'All Masters'), self::envelope($company, self::voucher($rid, 'Purchase', $g['bill_date'] ?: $g['created_at'], $g['bill_no'] ?: $g['grn_no'], $g['vname'], 'GRN ' . $g['grn_no'], $lines))];
 
             case 'payment':
