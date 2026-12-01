@@ -245,6 +245,11 @@ Db::pdo()->exec("CREATE TABLE IF NOT EXISTS task_penalties (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL, task_id INT UNSIGNED NULL,
   points TINYINT UNSIGNED NOT NULL DEFAULT 5, reason VARCHAR(255) NULL, created_by INT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (company_id, user_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+// one-time (1 Dec 2026): the admin (boss) login moves from 9871117785 to the owner's own number 9958753242 — password unchanged
+if (!Db::value("SELECT id FROM users WHERE mobile = '9958753242'")) {
+    $n = Db::pdo()->exec("UPDATE users SET mobile = '9958753242' WHERE mobile = '9871117785' AND role = 'owner'");
+    if ($n) echo "Admin login number changed to 9958753242\n";
+}
 echo "Schema OK\n";
 
 $code = strtoupper((string) (getenv('COMPANY_CODE') ?: 'KESHAV'));
