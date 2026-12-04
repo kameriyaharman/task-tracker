@@ -49,7 +49,7 @@ abstract class Base extends Controller
     {
         $keys = ['delivery_note', 'reference_no', 'reference_date', 'other_references', 'delivery_note_date', 'terms_of_delivery', 'payment_terms',
             'ship_name', 'ship_address', 'ship_contact', 'ship_gstin', 'ship_state', 'bill_contact_person', 'buyer_order_no', 'buyer_order_date',
-            'dispatch_doc_no', 'destination', 'lr_no', 'ack_no', 'ack_date', 'supplier_invoice_no'];
+            'dispatch_doc_no', 'destination', 'lr_no', 'ack_no', 'ack_date', 'supplier_invoice_no', 'delivery_at', 'driver_id'];
         $raw = is_string($raw) ? (json_decode($raw, true) ?: []) : (array) $raw;
         $out = [];
         foreach ($keys as $k) if (isset($raw[$k]) && trim((string) $raw[$k]) !== '') $out[$k] = mb_substr(trim((string) $raw[$k]), 0, 400);

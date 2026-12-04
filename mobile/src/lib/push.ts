@@ -35,6 +35,7 @@ export function handleNotificationTaps() {
     const d = r.notification.request.content.data as any;
     if (d?.entity_type === 'task' && d.entity_id) router.push(`/task/${d.entity_id}`);
     else if (d?.entity_type === 'chat' && d.entity_id) router.push(`/chat/${d.entity_id}`);
+    else if (d?.entity_type === 'delivery' && d.entity_id) router.push(`/erp/delivery/${d.entity_id}`);
     else if (d?.entity_type === 'request') router.push('/approvals');
     else router.push('/notifications');
   });

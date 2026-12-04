@@ -6,6 +6,8 @@ import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
 import { KbForm } from '../pages/Knowledge';
 import { ApprovalTrail, DataTable, Files, History, ItemsEditor, Kpi, NoAccess, Select, St, Tabs, can, d8, dt, linesBody, qty, rs, useAction, useMeta, useProducts, type Line, PartySelect } from './common';
+import { DateInput } from '../dateinput';
+import { dmyt } from '../format';
 
 // ───────── Deliveries ─────────
 export function Deliveries() {
@@ -20,6 +22,7 @@ export function Deliveries() {
       <Topbar title="Deliveries" />
       <Tabs value={status} onChange={setStatus} tabs={[['open', 'To deliver'], ['delivered', 'Delivered'], ['partial', 'Partial'], ['failed', 'Failed'], ['', 'All']]} />
       <DataTable rows={list.data} onRow={(r) => setOpenId(r.id)} empty="No deliveries" cols={[
+        ['When', (r) => r.scheduled_at ? <span className={['pending', 'packed', 'dispatched'].includes(r.status) && new Date(r.scheduled_at.replace(' ', 'T')) < new Date() ? 'late-txt' : ''}>{dmyt(r.scheduled_at)}</span> : <span className="muted">not set</span>],
         ['No.', (r) => <b style={{ fontWeight: 500 }}>{r.delivery_no}</b>], ['Bill', (r) => r.invoice_no], ['Customer', (r) => <>{r.customer_name}<div className="muted">{r.customer_mobile}</div></>],
         ['Address', (r) => r.address ?? '—'], ['Delivery person', (r) => r.assigned_name ?? <span style={{ color: 'var(--red)' }}>Not assigned</span>], ['Vehicle', (r) => r.vehicle ?? '—'],
         ['Payment', (r) => (r.payment_mode === 'credit' ? <St s="credit" /> : Number(r.paid_amount) >= Number(r.invoice_total) ? 'Paid' : 'Collect')], ['Status', (r) => <St s={r.status} />],
@@ -35,7 +38,7 @@ function DeliveryDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const [f, setF] = useState<any>({});
   const [done, setDone] = useState<any>(null);
   const a = useAction();
-  useEffect(() => { if (d) setF({ assigned_to: d.assigned_to ?? '', vehicle: d.vehicle ?? '', address: d.address ?? '' }); }, [d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d) setF({ assigned_to: d.assigned_to ?? '', vehicle: d.vehicle ?? '', address: d.address ?? '', scheduled_at: d.scheduled_at ? d.scheduled_at.slice(0, 16).replace(' ', 'T') : '' }); }, [d?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
   const w = can(meta, 'delivery', true);
   const open = ['pending', 'packed', 'dispatched'].includes(d.status);
@@ -55,9 +58,11 @@ function DeliveryDrawer({ id, onClose }: { id: number; onClose: () => void }) {
       {w && open && (
         <>
           <div className="grid g2" style={{ marginTop: 12 }}>
-            <Field label="Delivery person"><Select value={f.assigned_to} onChange={(v) => setF({ ...f, assigned_to: v })} options={meta?.users ?? []} /></Field>
+            <Field label="Deliver on (date & time)"><DateInput withTime value={f.scheduled_at} onChange={(e) => setF({ ...f, scheduled_at: e.target.value })} /></Field>
+            <Field label="Delivery person (driver)"><Select value={f.assigned_to} onChange={(v) => setF({ ...f, assigned_to: v })} options={meta?.users ?? []} /></Field>
             <Field label="Vehicle"><input value={f.vehicle} onChange={(e) => setF({ ...f, vehicle: e.target.value })} /></Field>
           </div>
+          <p className="muted" style={{ margin: '4px 0 8px' }}>Save → the driver gets it on the app with the time; reminder 1 hour before; office alerted if late by 1 hour.</p>
           <Field label="Address"><input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button className="btn ghost" onClick={() => a.run(async () => { await api(`/erp/deliveries/${id}`, { method: 'PATCH', body: f }); reload(); })}>Save</button>

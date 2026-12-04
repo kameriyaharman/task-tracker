@@ -153,7 +153,7 @@ export function SaleInvoiceForm({ docType, doc, onClose, onSaved }: { docType: s
     buyer_order_no: doc?.buyer_order_no ?? '', buyer_order_date: doc?.buyer_order_date ?? '', destination: doc?.destination ?? '', dispatch_doc_no: doc?.dispatch_doc_no ?? '',
     needs_delivery: doc ? !!+doc.needs_delivery : false, notes: doc?.notes ?? '', terms: doc?.terms ?? '', save_customer: !doc,
   });
-  const [m, setM] = useState<any>({ delivery_note: '', reference_no: '', reference_date: '', other_references: '', delivery_note_date: '', terms_of_delivery: '', payment_terms: '', ...m0 });
+  const [m, setM] = useState<any>({ delivery_at: '', driver_id: '', delivery_note: '', reference_no: '', reference_date: '', other_references: '', delivery_note_date: '', terms_of_delivery: '', payment_terms: '', ...m0 });
   const [buyer, setBuyer] = useState<Party>({ ...emptyParty, name: doc?.customer_name ?? doc?.party_name ?? '', mobile: doc?.customer_mobile ?? doc?.party_mobile ?? '',
     address: doc?.billing_address ?? doc?.customer_address ?? '', contact_person: m0.bill_contact_person ?? '', gstin: doc?.party_gstin ?? '', state: doc?.party_state ?? '' });
   const [sameShip, setSameShip] = useState(!m0.ship_name && !m0.ship_address);
@@ -244,7 +244,18 @@ export function SaleInvoiceForm({ docType, doc, onClose, onSaved }: { docType: s
                   <label><span className="ie-lbl">From godown</span><select className="ie-in" value={f.warehouse_id} onChange={set('warehouse_id')}>{(meta?.warehouses ?? []).map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
                   <label><span className="ie-lbl">Salesman</span><select className="ie-in" value={f.salesman_id} onChange={set('salesman_id')}><option value="">Me</option>{(staff.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
                 </div>
-                <label className="ie-same" style={{ marginTop: 8 }}><input type="checkbox" checked={f.needs_delivery} onChange={(e) => setF({ ...f, needs_delivery: e.target.checked })} /> Home / site delivery (creates a delivery job)</label>
+                <label className="ie-same" style={{ marginTop: 8 }}><input type="checkbox" checked={f.needs_delivery} onChange={(e) => setF({ ...f, needs_delivery: e.target.checked })} /> 🚚 Home / site delivery</label>
+                {f.needs_delivery && (
+                  <div className="ie-deliv" data-field="delivery_at">
+                    <div className="ie-row3">
+                      <label><span className="ie-lbl">Deliver on (date &amp; time) *</span><DateInput withTime value={m.delivery_at ?? ''} onChange={(e) => setM({ ...m, delivery_at: e.target.value })} /></label>
+                      <label><span className="ie-lbl">Driver</span><select className="ie-in" value={m.driver_id ?? ''} onChange={(e) => setM({ ...m, driver_id: e.target.value })}>
+                        <option value="">Choose later</option>{(staff.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.designation ? ` · ${u.designation}` : ''}</option>)}</select></label>
+                      <label><span className="ie-lbl">Vehicle no.</span><input className="ie-in" value={f.vehicle_no} onChange={(e) => setF({ ...f, vehicle_no: e.target.value.toUpperCase() })} /></label>
+                    </div>
+                    <div className="ie-hint" style={{ color: '#5b4a36' }}>When the bill is finalised the driver gets it on the app with this time → reminder 1 hour before → driver marks Delivered (OTP / photo) → accounts get a message. Late by 1 hour → office is alerted.</div>
+                  </div>
+                )}
                 <input className="ie-in" style={{ marginTop: 6 }} placeholder="Notes (not printed)" value={f.notes} onChange={set('notes')} />
               </td></tr>
           </tbody>

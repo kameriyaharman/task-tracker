@@ -36,7 +36,9 @@ export default function DeliveryDetail() {
       <ErrorText msg={err} />
       <Card>
         <Row><T b size={16} style={{ flex: 1 }}>{d.customer_name}</T><St s={d.status} /></Row>
+        {d.scheduled_at && <T b style={{ marginTop: 4, color: '#1D4ED8' }}>📅 Deliver by {d.scheduled_at.slice(8, 10)}-{d.scheduled_at.slice(5, 7)}-{d.scheduled_at.slice(0, 4)} {new Date(d.scheduled_at.replace(' ', 'T')).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}{d.vehicle ? ` · ${d.vehicle}` : ''}</T>}
         <T style={{ marginTop: 4 }}>{d.address ?? 'No address'}</T>
+        {d.payment_mode !== 'credit' && Number(d.paid_amount) < Number(d.invoice_total) && <T b style={{ marginTop: 4, color: '#C62828' }}>Collect ₹{Math.round(Number(d.invoice_total) - Number(d.paid_amount))}</T>}
         <Row style={{ marginTop: 10 }}>
           {d.customer_mobile && <Button small variant="ghost" title={`📞 ${d.customer_mobile}`} onPress={() => Linking.openURL(`tel:${d.customer_mobile}`)} />}
           {d.address && <Button small variant="ghost" title="🗺 Map" onPress={() => Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(d.address)}`)} />}

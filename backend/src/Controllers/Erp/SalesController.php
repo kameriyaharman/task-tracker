@@ -91,6 +91,11 @@ final class SalesController extends Base
         $total = round($total + $chargesTotal, 2);
         $mode = in_array($this->req->input('payment_mode'), ['cash', 'upi', 'bank', 'card', 'credit'], true) ? $this->req->input('payment_mode') : 'cash';
         // Check stock before saving a bill that is being finalised, so a failed bill doesn't leave a draft behind
+        if ($type === 'invoice' && $this->req->input('submit') && $this->req->input('needs_delivery')) {
+            $mt = $this->req->input('meta');
+            $mt = is_string($mt) ? (json_decode($mt, true) ?: []) : (array) $mt;
+            if (empty($mt['delivery_at'])) throw HttpError::badRequest('Missing fields: delivery_at — when should the material reach the customer? (date & time)');
+        }
         if ($type === 'invoice' && $this->req->input('submit')) \App\Services\Erp\Stock::assertAvailable($this->cid, $this->warehouse($this->req->int('warehouse_id')), $lines);
         $data = ['doc_type' => $type, 'customer_id' => $cust, 'customer_name' => $c ? null : ($this->req->input('customer_name') ?: null),
                  'customer_mobile' => $c ? null : (preg_replace('/\D/', '', (string) $this->req->input('customer_mobile')) ?: null),
@@ -211,7 +216,7 @@ final class SalesController extends Base
         $this->req->body = ['doc_type' => 'invoice', 'customer_id' => $q['customer_id'], 'customer_name' => $q['customer_name'], 'customer_mobile' => $q['customer_mobile'],
             'price_type' => $q['price_type'], 'warehouse_id' => $q['warehouse_id'], 'payment_mode' => $this->req->input('payment_mode', $q['payment_mode']),
             'needs_delivery' => $q['needs_delivery'], 'delivery_address' => $q['delivery_address'], 'notes' => $q['notes'], 'source_id' => $q['id'],
-            'charges' => $q['charges'], 'billing_address' => $q['billing_address'], 'customer_address' => $q['customer_address'], 'terms' => $q['terms'],
+            'charges' => $q['charges'], 'meta' => $q['meta'] ?? null, 'vehicle_no' => $q['vehicle_no'] ?? null, 'transporter' => $q['transporter'] ?? null, 'billing_address' => $q['billing_address'], 'customer_address' => $q['customer_address'], 'terms' => $q['terms'],
             'items' => array_map(fn($i) => ['product_id' => $i['product_id'], 'qty' => $i['qty'], 'rate' => $i['rate'], 'discount_pct' => $i['discount_pct'], 'discount_amt' => $i['discount_amt'] ?? 0, 'gst_rate' => $i['gst_rate']], $q['items'])];
         return $this->save(null);
     }

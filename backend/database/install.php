@@ -245,6 +245,9 @@ Db::pdo()->exec("CREATE TABLE IF NOT EXISTS task_penalties (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL, task_id INT UNSIGNED NULL,
   points TINYINT UNSIGNED NOT NULL DEFAULT 5, reason VARCHAR(255) NULL, created_by INT UNSIGNED NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (company_id, user_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+// v11 — delivery reminders: driver reminded before the time, office alerted when it is late
+if (!$col('deliveries', 'reminded_at')) Db::pdo()->exec('ALTER TABLE deliveries ADD COLUMN reminded_at DATETIME NULL, ADD COLUMN late_alerted_at DATETIME NULL');
+
 // one-time (1 Dec 2026): the admin (boss) login moves from 9871117785 to the owner's own number 9958753242 — password unchanged.
 // 9958753242 was already a separate staff entry: its open tasks move to the admin and that entry is switched off (kept as x9958753242, not deleted).
 $own = Db::one("SELECT id, company_id FROM users WHERE mobile = '9871117785' AND role = 'owner'");

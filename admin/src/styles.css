@@ -488,3 +488,5 @@ tr.urgent-row .tl-title, .bcard.urgent-row .tl-title { color: #fff !important; }
 .esc-prio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .esc-prio label.prio { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 13px; }
 .esc-prio input { width: 58px; border: 1px solid #d9cdbd; border-radius: 6px; padding: 3px 5px; font: inherit; color: #222; background: #fff; }
+.ie-deliv { margin-top: 6px; padding: 8px; border: 1px dashed #C9963F; border-radius: 8px; background: #fffaf2; }
+.late-txt { color: #c62828; font-weight: 700; }

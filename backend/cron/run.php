@@ -75,6 +75,23 @@ foreach (Db::all('SELECT id FROM companies') as $co) {
     }
 }
 
+// 3d. Deliveries: remind the driver 1 hour before the time; tell the office if it is still not delivered 1 hour after the time.
+foreach (Db::all("SELECT d.*, u.name AS driver FROM deliveries d LEFT JOIN users u ON u.id = d.assigned_to
+                   WHERE d.status IN ('pending','packed','dispatched') AND d.scheduled_at IS NOT NULL AND d.reminded_at IS NULL
+                     AND d.assigned_to IS NOT NULL AND d.scheduled_at <= DATE_ADD(NOW(), INTERVAL 60 MINUTE) AND d.scheduled_at > DATE_SUB(NOW(), INTERVAL 60 MINUTE)") as $d) {
+    Notifier::notify((int) $d['company_id'], (int) $d['assigned_to'], 'delivery_reminder', '⏰ Delivery at ' . date('g:i A', strtotime($d['scheduled_at'])) . ' — ' . $d['customer_name'], (string) $d['address'], 'delivery', (int) $d['id']);
+    Db::exec('UPDATE deliveries SET reminded_at = NOW() WHERE id = ?', [$d['id']]);
+}
+foreach (Db::all("SELECT d.*, u.name AS driver FROM deliveries d LEFT JOIN users u ON u.id = d.assigned_to
+                   WHERE d.status IN ('pending','packed','dispatched') AND d.scheduled_at IS NOT NULL AND d.late_alerted_at IS NULL
+                     AND d.scheduled_at < DATE_SUB(NOW(), INTERVAL 60 MINUTE)") as $d) {
+    $to = array_unique(array_merge(App\Services\Erp\Docs::deliveryOffice((int) $d['company_id']), [(int) $d['created_by']]));
+    $late = 'Was due ' . App\Services\Erp\Docs::when($d['scheduled_at']) . ' · ' . ($d['driver'] ?: 'no driver chosen') . ' · ' . $d['status'];
+    foreach ($to as $u) Notifier::notify((int) $d['company_id'], $u, 'delivery_late', '🔴 Delivery late: ' . $d['customer_name'] . ' (' . $d['delivery_no'] . ')', $late, 'delivery', (int) $d['id']);
+    if ($d['assigned_to']) Notifier::notify((int) $d['company_id'], (int) $d['assigned_to'], 'delivery_late', '🔴 Delivery is late: ' . $d['customer_name'], 'Deliver now, or mark "Could not deliver" with the reason', 'delivery', (int) $d['id']);
+    Db::exec('UPDATE deliveries SET late_alerted_at = NOW() WHERE id = ?', [$d['id']]);
+}
+
 // 3c. Workflow runs: advance any run whose current tasks are all closed (safety net)
 foreach (Db::all("SELECT r.id FROM workflow_runs r WHERE r.status = 'running' AND NOT EXISTS
           (SELECT 1 FROM tasks t WHERE t.workflow_run_id = r.id AND t.status IN ('not_started','in_progress','on_hold'))") as $r) {

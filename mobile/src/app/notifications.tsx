@@ -21,6 +21,7 @@ export default function Notifications() {
   const open = (n: any) => {
     if (n.entity_type === 'task' && n.entity_id) router.push(`/task/${n.entity_id}`);
     else if (n.entity_type === 'chat' && n.entity_id) router.push(`/chat/${n.entity_id}`);
+    else if (n.entity_type === 'delivery' && n.entity_id) router.push(`/erp/delivery/${n.entity_id}`);
     else if (n.type === 'approval_needed') router.push('/approvals');
     else if (n.entity_type === 'request') router.push('/leave');
   };

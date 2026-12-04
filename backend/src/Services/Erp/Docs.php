@@ -162,12 +162,63 @@ final class Docs
         $doc = Db::one('SELECT s.*, c.name AS cname, c.mobile AS cmobile, c.address AS caddr FROM sales_docs s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?', [$invoiceId]);
         $existing = Db::value("SELECT id FROM deliveries WHERE invoice_id = ? AND status NOT IN ('cancelled','failed') LIMIT 1", [$invoiceId]);
         if ($existing) return (int) $existing;
+        $meta = json_decode((string) ($doc['meta'] ?? ''), true) ?: [];
+        $assignTo = $assignTo ?: ((int) ($meta['driver_id'] ?? 0) ?: null);
+        if ($assignTo && !Db::value('SELECT 1 FROM users WHERE id = ? AND company_id = ? AND is_active = 1', [$assignTo, $cid])) $assignTo = null;
+        $when = !empty($meta['delivery_at']) ? date('Y-m-d H:i:s', strtotime($meta['delivery_at'])) : null;
+        $address = $meta['ship_address'] ?? null ?: ($doc['delivery_address'] ?: ($doc['billing_address'] ?: $doc['caddr']));
         $id = Db::insert('deliveries', ['company_id' => $cid, 'delivery_no' => DocNo::next($cid, 'DL'), 'invoice_id' => $invoiceId,
-            'customer_name' => $doc['cname'] ?: $doc['customer_name'], 'customer_mobile' => $doc['cmobile'] ?: $doc['customer_mobile'],
-            'address' => $doc['delivery_address'] ?: $doc['caddr'], 'assigned_to' => $assignTo, 'otp_code' => (string) random_int(1000, 9999), 'created_by' => $by]);
+            'customer_name' => ($meta['ship_name'] ?? null) ?: ($doc['cname'] ?: $doc['customer_name']), 'customer_mobile' => ($meta['ship_contact'] ?? null) ?: ($doc['cmobile'] ?: $doc['customer_mobile']),
+            'address' => $address, 'assigned_to' => $assignTo, 'scheduled_at' => $when, 'vehicle' => $doc['vehicle_no'] ?? null,
+            'otp_code' => (string) random_int(1000, 9999), 'created_by' => $by]);
         Audit::log($cid, $by, 'delivery', $id, 'created');
+        self::tellDelivery($cid, $id, $assignTo ? 'assigned' : 'unassigned');
         Workflow::fire($cid, 'delivery.created', 'delivery', $id, 'Delivery for ' . $doc['doc_no'] . ' · ' . ($doc['cname'] ?: $doc['customer_name']), ['amount' => (float) $doc['total'], 'creator_id' => $by]);
         return $id;
+    }
+
+    /** "Tomorrow 8:00 AM" / "05-12 8:00 AM" */
+    public static function when(?string $at): string
+    {
+        if (!$at) return 'time not set';
+        $d = date('Y-m-d', strtotime($at));
+        $day = $d === date('Y-m-d') ? 'Today' : ($d === date('Y-m-d', strtotime('+1 day')) ? 'Tomorrow' : date('d-m-Y', strtotime($at)));
+        return $day . ' ' . date('g:i A', strtotime($at));
+    }
+
+    /** People who run deliveries in the office: boss, managers and anyone with Delivery edit access */
+    public static function deliveryOffice(int $cid): array
+    {
+        $ids = [];
+        foreach (Db::all('SELECT id, role, company_id, erp_role_id FROM users WHERE company_id = ? AND is_active = 1', [$cid]) as $u) {
+            if (in_array($u['role'], ['owner', 'manager'], true) || Perm::can($u, 'delivery', true)) $ids[] = (int) $u['id'];
+        }
+        return $ids;
+    }
+
+    /** Notifications for a delivery: assigned (to driver) · unassigned (office: choose driver) · delivered (accounts) */
+    public static function tellDelivery(int $cid, int $id, string $what): void
+    {
+        $d = Db::one('SELECT d.*, s.doc_no, s.total, s.payment_mode, s.paid_amount FROM deliveries d JOIN sales_docs s ON s.id = d.invoice_id WHERE d.id = ?', [$id]);
+        if (!$d) return;
+        $items = Db::all('SELECT i.qty, p.name, p.unit FROM sales_doc_items i JOIN products p ON p.id = i.product_id WHERE i.doc_id = ?', [$d['invoice_id']]);
+        $list = implode(', ', array_map(fn($i) => rtrim(rtrim(number_format((float) $i['qty'], 2, '.', ''), '0'), '.') . ' ' . $i['unit'] . ' ' . $i['name'], array_slice($items, 0, 4))) . (count($items) > 4 ? '…' : '');
+        $where = self::when($d['scheduled_at']);
+        $collect = $d['payment_mode'] !== 'credit' && (float) $d['paid_amount'] < (float) $d['total'] ? ' · collect ₹' . number_format((float) $d['total'] - (float) $d['paid_amount']) : '';
+        if ($what === 'assigned' && $d['assigned_to']) {
+            Notifier::notify($cid, (int) $d['assigned_to'], 'delivery_assigned', "🚚 Delivery $where — {$d['customer_name']}", trim("{$d['address']} · $list$collect"), 'delivery', $id);
+        } elseif ($what === 'unassigned') {
+            foreach (self::deliveryOffice($cid) as $u) Notifier::notify($cid, $u, 'delivery_new', "Choose driver: {$d['delivery_no']} · $where", "{$d['customer_name']} · $list", 'delivery', $id);
+        } elseif ($what === 'delivered' || $what === 'partial') {
+            $by = Db::value('SELECT name FROM users WHERE id = ?', [$d['assigned_to']]) ?: 'Driver';
+            $money = $d['payment_mode'] === 'credit' ? 'Udhari ₹' . number_format((float) $d['total'] - (float) $d['paid_amount']) . ' — add to recovery' : 'Bill ₹' . number_format((float) $d['total']) . ' (' . $d['payment_mode'] . ')';
+            $ids = array_unique(array_merge(
+                array_map(fn($u) => (int) $u['id'], array_filter(Db::all('SELECT id, role, company_id, erp_role_id FROM users WHERE company_id = ? AND is_active = 1', [$cid]),
+                    fn($u) => $u['role'] === 'owner' || Perm::can($u, 'accounts') || Perm::can($u, 'recovery'))),
+                [(int) $d['created_by']]));
+            $title = ($what === 'delivered' ? '✅ Delivered' : '⚠ Part delivered') . ": {$d['customer_name']} · bill {$d['doc_no']}";
+            foreach ($ids as $u) Notifier::notify($cid, $u, 'delivery_done', $title, "$by · " . date('g:i A') . " · $money", 'delivery', $id);
+        }
     }
 
     // ───────── Money ─────────

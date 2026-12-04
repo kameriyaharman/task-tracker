@@ -10,24 +10,26 @@ final class DeliveryController extends Base
 {
     public function index(): array
     {
-        $this->need('delivery');
+        // anyone can see the deliveries given to them (driver needs no ERP role); the office sees all
+        $office = \App\Services\Erp\Perm::can($this->user, 'delivery');
         $where = ['d.company_id = ?']; $p = [$this->cid];
-        if ($this->q('mine') || ($this->user['role'] === 'employee' && !\App\Services\Erp\Perm::can($this->user, 'sales'))) { $where[] = 'd.assigned_to = ?'; $p[] = $this->uid(); }
+        if (!$office || $this->q('mine') || ($this->user['role'] === 'employee' && !\App\Services\Erp\Perm::can($this->user, 'sales'))) { $where[] = 'd.assigned_to = ?'; $p[] = $this->uid(); }
         if ($s = $this->q('status')) {
             if ($s === 'open') $where[] = "d.status IN ('pending','packed','dispatched')"; else { $where[] = 'd.status = ?'; $p[] = $s; }
         }
         if ($q = $this->q('q')) { $where[] = '(d.delivery_no LIKE ? OR d.customer_name LIKE ? OR s.doc_no LIKE ?)'; array_push($p, "%$q%", "%$q%", "%$q%"); }
         return Db::all('SELECT d.*, s.doc_no AS invoice_no, s.total AS invoice_total, s.payment_mode, s.paid_amount, u.name AS assigned_name
                           FROM deliveries d JOIN sales_docs s ON s.id = d.invoice_id LEFT JOIN users u ON u.id = d.assigned_to
-                         WHERE ' . implode(' AND ', $where) . " ORDER BY FIELD(d.status,'pending','packed','dispatched','partial','failed','delivered','cancelled'), d.id DESC LIMIT 500", $p);
+                         WHERE ' . implode(' AND ', $where) . " ORDER BY FIELD(d.status,'dispatched','packed','pending','partial','failed','delivered','cancelled'),
+                         CASE WHEN d.status IN ('pending','packed','dispatched') THEN ISNULL(d.scheduled_at) END, CASE WHEN d.status IN ('pending','packed','dispatched') THEN d.scheduled_at END, d.id DESC LIMIT 500", $p);
     }
 
     public function show(): array
     {
-        $this->need('delivery');
         $d = Db::one('SELECT d.*, s.doc_no AS invoice_no, s.total AS invoice_total, s.payment_mode, s.paid_amount, u.name AS assigned_name
                         FROM deliveries d JOIN sales_docs s ON s.id = d.invoice_id LEFT JOIN users u ON u.id = d.assigned_to WHERE d.id = ? AND d.company_id = ?', [$this->param('id'), $this->cid]);
         if (!$d) throw HttpError::notFound();
+        if ((int) $d['assigned_to'] !== $this->uid()) $this->need('delivery');
         $d['items'] = Db::all('SELECT i.id, i.product_id, i.qty, i.delivered_qty, p.name AS product_name, p.unit FROM sales_doc_items i JOIN products p ON p.id = i.product_id WHERE i.doc_id = ?', [$d['invoice_id']]);
         $d['files'] = $this->files('delivery', (int) $d['id']);
         $d['history'] = Audit::history($this->cid, 'delivery', (int) $d['id']);
@@ -58,10 +60,14 @@ final class DeliveryController extends Base
         $data = $this->req->only(['assigned_to', 'vehicle', 'scheduled_at', 'address', 'notes']);
         if (!empty($data['assigned_to'])) {
             $this->assertSameCompanyUser((int) $data['assigned_to']);
-            if ((int) $data['assigned_to'] !== (int) $d['assigned_to']) Notifier::notify($this->cid, (int) $data['assigned_to'], 'delivery_assigned', 'Delivery ' . $d['delivery_no'] . ' assigned to you', $d['customer_name'] . ' · ' . $d['address'], 'delivery', (int) $d['id']);
         }
         foreach ($data as $k => $v) if ($v === '') $data[$k] = null;
+        if (!empty($data['scheduled_at'])) $data['scheduled_at'] = date('Y-m-d H:i:s', strtotime($data['scheduled_at']));
+        $changed = (!empty($data['assigned_to']) && (int) $data['assigned_to'] !== (int) $d['assigned_to'])
+            || (array_key_exists('scheduled_at', $data) && $data['scheduled_at'] !== $d['scheduled_at']);
+        if (array_key_exists('scheduled_at', $data) && $data['scheduled_at'] !== $d['scheduled_at']) { $data['reminded_at'] = null; $data['late_alerted_at'] = null; }
         Db::update('deliveries', (int) $d['id'], $data, $this->cid);
+        if ($changed) Docs::tellDelivery($this->cid, (int) $d['id'], 'assigned');
         Audit::log($this->cid, $this->uid(), 'delivery', (int) $d['id'], 'updated', $data);
         return $this->show();
     }
@@ -72,9 +78,9 @@ final class DeliveryController extends Base
      */
     public function status(): array
     {
-        $this->need('delivery', true);
         $d = Db::one('SELECT * FROM deliveries WHERE id = ? AND company_id = ?', [$this->param('id'), $this->cid]);
         if (!$d) throw HttpError::notFound();
+        if ((int) $d['assigned_to'] !== $this->uid()) $this->need('delivery', true);
         $s = $this->req->require(['status'])['status'];
         if (!in_array($s, ['packed', 'dispatched', 'delivered', 'partial', 'failed', 'cancelled', 'pending'], true)) throw HttpError::badRequest('Unknown status');
         if (in_array($d['status'], ['delivered', 'cancelled'], true)) throw HttpError::badRequest('Delivery already closed');
@@ -106,6 +112,13 @@ final class DeliveryController extends Base
                 $open = Db::all("SELECT * FROM tasks WHERE company_id = ? AND ref_type = 'delivery' AND ref_id = ? AND status IN ('not_started','in_progress','on_hold')", [$this->cid, $d['id']]);
                 if (!$open) break;
                 foreach ($open as $t) \App\Controllers\TaskController::setStatus($t, $s === 'delivered' ? 'done' : 'cancelled', $this->uid());
+            }
+        }
+        if (in_array($s, ['delivered', 'partial'], true)) Docs::tellDelivery($this->cid, (int) $d['id'], $s);
+        if ($s === 'dispatched') {
+            $who = $this->user['name'];
+            foreach (array_unique(array_merge(Docs::deliveryOffice($this->cid), [(int) $d['created_by']])) as $u) {
+                if ($u !== $this->uid()) Notifier::notify($this->cid, $u, 'delivery_started', "🚚 On the way: {$d['customer_name']}", "$who started {$d['delivery_no']}", 'delivery', (int) $d['id']);
             }
         }
         if (in_array($s, ['failed', 'partial'], true)) {

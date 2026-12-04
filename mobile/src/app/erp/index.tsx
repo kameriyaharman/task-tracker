@@ -14,7 +14,7 @@ export default function ErpHome() {
   const dash = useApi<any>(isManager || canErp(perms, 'reports') ? '/erp/dashboard' : null);
   const tiles: [string, string, string, boolean][] = [
     ['✅', 'Approvals', '/erp/approvals', isManager],
-    ['🚚', 'My deliveries', '/erp/deliveries', canErp(perms, 'delivery')],
+    ['🚚', 'My deliveries', '/erp/deliveries', true],
     ['📞', 'Udhari recovery', '/erp/recovery', canErp(perms, 'recovery')],
     ['📦', 'Stock check', '/erp/stock', canErp(perms, 'inventory') || canErp(perms, 'sales')],
     ['🏗️', 'Receive goods (GRN)', '/erp/receive', canErp(perms, 'inventory', true)],
