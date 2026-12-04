@@ -1,0 +1,10 @@
+AddType application/vnd.android.package-archive .apk
+<IfModule mod_headers.c>
+<Files "keshav.apk">
+Header set Content-Disposition "attachment; filename=keshav.apk"
+Header set Cache-Control "no-cache"
+</Files>
+<Files "version.json">
+Header set Cache-Control "no-store"
+</Files>
+</IfModule>
