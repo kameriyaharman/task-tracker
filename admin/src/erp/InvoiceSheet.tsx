@@ -61,7 +61,7 @@ export function InvoiceSheet({ d, onReady }: { d: any; onReady?: () => void }) {
   const out = d.customer_outstanding != null ? Number(d.customer_outstanding) : null;
   const current = out == null ? null : final ? out : out + unpaid;
   const previous = current == null ? null : current - unpaid;
-  const title = d.doc_type === 'quotation' ? 'Quotation' : final ? 'Tax Invoice' : 'Proforma Invoice';
+  const title = d.doc_type === 'quotation' ? 'Quotation' : final ? 'Tax Invoice' : 'Invoice';
   const [qr, setQr] = useState('');
   useEffect(() => {
     if (!p.upi_id || d.doc_type === 'quotation' || unpaid <= 0) { onReady?.(); return; }
@@ -153,6 +153,7 @@ export function InvoiceSheet({ d, onReady }: { d: any; onReady?: () => void }) {
           <tr className="inv-total"><td /><td className="r">Total</td><td /><td className="r"><b>{qtyTotal}</b></td><td /><td /><td /><td /><td className="r"><b>₹ {m2(total)}</b></td></tr>
         </tbody>
       </table>
+      <CostStrip gross={rows.reduce((s, r) => s + r.gross, 0)} disc={rows.reduce((s, r) => s + r.disc, 0)} taxable={taxableTotal} tax={taxTotal} inter={inter} charges={chargesTotal} roundOff={roundOff} total={total} />
       <table className="inv-grid">
         <tbody>
           <tr>
@@ -220,5 +221,26 @@ export function InvoiceSheet({ d, onReady }: { d: any; onReady?: () => void }) {
       </table>
       <div className="inv-juris">{p.jurisdiction ? `SUBJECT TO ${String(p.jurisdiction).toUpperCase()} JURISDICTION` : ''}<br />This is a Computer Generated Invoice</div>
     </div>
+  );
+}
+
+
+/** Bill cost breakdown in one line: Gross − Discount = Taxable + CGST + SGST (or IGST) + Charges ± Round off = Total */
+export function CostStrip({ gross, disc, taxable, tax, inter, charges, roundOff, total, screen }: { gross: number; disc: number; taxable: number; tax: number; inter: boolean; charges: number; roundOff: number; total: number; screen?: boolean }) {
+  const f = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cols: [string, string, number][] = [['', 'Gross amount', gross]];
+  if (disc > 0.004) cols.push(['−', 'Discount', disc]);
+  if (disc > 0.004) cols.push(['=', 'Taxable value', taxable]);
+  if (inter) cols.push(['+', 'IGST', tax]); else { cols.push(['+', 'CGST', tax / 2]); cols.push(['+', 'SGST', tax / 2]); }
+  if (charges > 0.004) cols.push(['+', 'Other charges', charges]);
+  if (Math.abs(roundOff) >= 0.01) cols.push([roundOff < 0 ? '−' : '+', 'Round off', Math.abs(roundOff)]);
+  cols.push(['=', 'Total', total]);
+  return (
+    <table className={screen ? 'cost-strip screen' : 'cost-strip'}>
+      <tbody>
+        <tr>{cols.map(([op, l], i) => <th key={i}>{op && <span className="cs-op">{op}</span>}{l}</th>)}</tr>
+        <tr>{cols.map(([, l, v], i) => <td key={i} className={l === 'Total' ? 'cs-total' : ''}>₹ {f(v)}</td>)}</tr>
+      </tbody>
+    </table>
   );
 }

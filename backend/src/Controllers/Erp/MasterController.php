@@ -116,7 +116,14 @@ final class MasterController extends Base
             }
             foreach (['pan', 'gstin', 'ifsc'] as $n) if (!empty($d[$n])) $d[$n] = strtoupper(trim($d[$n]));
             if (!empty($d['pan']) && !preg_match('/^[A-Z]{5}[0-9]{4}[A-Z]$/', $d['pan'])) throw HttpError::badRequest('PAN should look like ABCDE1234F');
-            if (!empty($d['gstin']) && strlen($d['gstin']) !== 15) throw HttpError::badRequest('GSTIN must be 15 characters');
+            if (!empty($d['gstin'])) {
+                // GSTIN check (format + state code + check digit); fills state and PAN when empty
+                $g = \App\Services\Erp\Gst::assert($d['gstin']);
+                if (in_array($table, ['customers', 'vendors'], true)) {
+                    if (empty($d['state'])) $d['state'] = $g['state'];
+                    if (empty($d['pan'])) $d['pan'] = $g['pan'];
+                }
+            }
             if (!empty($d['ifsc']) && !preg_match('/^[A-Z]{4}0[A-Z0-9]{6}$/', $d['ifsc'])) throw HttpError::badRequest('IFSC should look like SBIN0001234');
             if (!empty($d['email']) && !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) throw HttpError::badRequest('Email is not valid');
             if (!empty($d['code'])) {

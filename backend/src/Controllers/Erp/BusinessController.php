@@ -12,7 +12,7 @@ use App\Services\Notifier;
 final class BusinessController extends Base
 {
     public const PROFILE_KEYS = ['display_name', 'tagline', 'address', 'map_url', 'phone', 'whatsapp', 'email', 'website', 'gstin', 'pan',
-        'bank_name', 'account_holder', 'account_no', 'ifsc', 'upi_id', 'products_line', 'brands_line', 'hours', 'terms', 'proforma_note',
+        'bank_name', 'account_holder', 'account_no', 'ifsc', 'upi_id', 'products_line', 'brands_line', 'hours', 'terms', 'proforma_note', 'stock_check',
         'legal_name', 'state', 'state_code', 'invoice_prefix', 'declaration', 'bill_footer_note', 'jurisdiction'];
 
     public static function profileOf(int $cid): array
@@ -24,7 +24,7 @@ final class BusinessController extends Base
         foreach (self::PROFILE_KEYS as $k) $out[$k] = $p[$k] ?? '';
         if (!$out['display_name']) $out['display_name'] = $c['name'] ?? '';
         if (!$out['terms']) $out['terms'] = "1. Goods once sold will not be taken back or exchanged.\n2. Breakage / shortage must be reported at the time of delivery.\n3. Interest @18% p.a. on bills not paid by the due date.\n4. Subject to local jurisdiction.";
-        if (!$out['proforma_note']) $out['proforma_note'] = 'This is a proforma (estimate). Please check items and rates and tap Approve to confirm the order.';
+        if (!$out['proforma_note']) $out['proforma_note'] = 'Please check the items and rates and tap Approve to confirm the order.';
         $out['card_token'] = $s['card_token'] ?? null;
         return $out;
     }
@@ -45,6 +45,13 @@ final class BusinessController extends Base
     {
         if (!$this->isManager()) throw HttpError::forbidden('Only the boss or a manager can change the business profile');
         $in = $this->req->only(self::PROFILE_KEYS);
+        if (!empty($in['gstin'])) {
+            $g = \App\Services\Erp\Gst::assert($in['gstin']);
+            $in['gstin'] = $g['gstin'];
+            if (empty($in['state'])) $in['state'] = $g['state'];
+            if (empty($in['state_code'])) $in['state_code'] = $g['state_code'];
+            if (empty($in['pan'])) $in['pan'] = $g['pan'];
+        }
         if (!empty($in['upi_id']) && !preg_match('/^[\w.\-]{2,}@[\w]{2,}$/', trim($in['upi_id']))) throw HttpError::badRequest('UPI ID should look like name@bank');
         $this->saveSettings(function (array $s) use ($in) {
             $s['profile'] = array_merge($s['profile'] ?? [], array_map(fn($v) => is_string($v) ? trim($v) : $v, $in));
@@ -81,7 +88,7 @@ final class BusinessController extends Base
         $due = $isBill ? max(0, round((float) $s['total'] - (float) $s['paid_amount'], 2)) : (float) $s['total'];
         $delivery = Db::one('SELECT status, delivered_at FROM deliveries WHERE invoice_id = ? ORDER BY id DESC LIMIT 1', [$s['id']]);
         return [
-            'kind' => $isBill ? 'Tax invoice' : ($s['doc_type'] === 'quotation' ? 'Quotation' : 'Proforma invoice'),
+            'kind' => $isBill ? 'Tax invoice' : ($s['doc_type'] === 'quotation' ? 'Quotation' : 'Invoice'),
             'doc_no' => $s['doc_no'], 'date' => $s['doc_date'], 'party_name' => $s['party_name'] ?: 'Customer', 'party_address' => $s['party_address'], 'party_gstin' => $s['party_gstin'],
             'items' => $items, 'charges' => json_decode((string) $s['charges'], true) ?: [],
             'subtotal' => (float) $s['subtotal'], 'discount' => (float) $s['discount'], 'tax' => (float) $s['tax'], 'charges_total' => (float) $s['charges_total'], 'total' => (float) $s['total'],

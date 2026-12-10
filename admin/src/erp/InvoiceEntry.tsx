@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { useApi } from '../hooks';
 import { DateInput } from '../dateinput';
 import { Drawer, ErrorBox } from '../ui';
-import { PartyQuick, ProductQuick, ProductSearch, Select, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line } from './common';
-import { inWords } from './InvoiceSheet';
+import { GstinInput, gstCheck, PartyQuick, ProductQuick, ProductSearch, Select, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line } from './common';
+import { CostStrip, inWords } from './InvoiceSheet';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -45,7 +45,7 @@ function PartyFields({ v, set, readOnlyName }: { v: Party; set: (p: Party) => vo
         <input className="ie-in" placeholder="Contact no." value={v.mobile} onChange={f('mobile')} inputMode="tel" />
       </div>
       <div className="ie-row2">
-        <input className="ie-in" placeholder="GSTIN/UIN" value={v.gstin} onChange={f('gstin')} />
+        <GstinInput className="ie-in" placeholder="GSTIN/UIN" value={v.gstin} onChange={(g) => { const c = gstCheck(g); set({ ...v, gstin: g, state: c.valid && !v.state ? c.state! : v.state }); }} />
         <input className="ie-in" placeholder="State (e.g. Haryana)" value={v.state} onChange={f('state')} />
       </div>
     </div>
@@ -69,7 +69,7 @@ function ItemsGrid({ lines, setLines, priceKey, purchase, stockOf }: { lines: Li
         <thead>
           <tr><th style={{ width: 28 }}>Sl No.</th><th>Description of Goods</th><th style={{ width: 80 }}>HSN/SAC</th><th style={{ width: 92 }}>Quantity</th>
             {purchase && <th style={{ width: 96 }}>Rate (Incl. of Tax)</th>}<th style={{ width: 96 }}>Rate</th><th style={{ width: 52 }}>per</th>
-            <th style={{ width: 58 }}>Disc. %</th>{!purchase && <th style={{ width: 84 }}>Disc Amt</th>}<th style={{ width: 54 }}>GST %</th><th style={{ width: 104 }}>Amount</th><th style={{ width: 22 }} /></tr>
+            <th style={{ width: 58 }}>Disc. %</th>{!purchase && <th style={{ width: 84 }}>Disc Amt</th>}<th style={{ width: 66 }}>GST %</th><th style={{ width: 104 }}>Amount</th><th style={{ width: 22 }} /></tr>
         </thead>
         <tbody>
           {lines.map((l, i) => {
@@ -106,12 +106,12 @@ function ItemsGrid({ lines, setLines, priceKey, purchase, stockOf }: { lines: Li
 }
 
 function Totals({ lines, charges, setCharges, interstate, prevBal }: { lines: Line[]; charges?: { label: string; amount: any }[]; setCharges?: (c: any[]) => void; interstate: boolean; prevBal?: number | null }) {
-  let taxable = 0, tax = 0, qtyTot = 0;
+  let taxable = 0, tax = 0, qtyTot = 0, gross = 0;
   const units = new Set<string>();
   for (const l of lines) {
     const g = Number(l.qty || 0) * Number(l.rate || 0);
     const d = Math.min(g, (g * Number(l.discount_pct || 0)) / 100 + Number(l.discount_amt || 0));
-    taxable += g - d; tax += ((g - d) * Number(l.gst_rate || 0)) / 100; qtyTot += Number(l.qty || 0); units.add(String(l.unit || '').toUpperCase());
+    gross += g; taxable += g - d; tax += ((g - d) * Number(l.gst_rate || 0)) / 100; qtyTot += Number(l.qty || 0); units.add(String(l.unit || '').toUpperCase());
   }
   const ch = (charges ?? []).reduce((s, c) => s + (Number(c.amount) || 0), 0);
   const exact = taxable + tax + ch;
@@ -131,6 +131,7 @@ function Totals({ lines, charges, setCharges, interstate, prevBal }: { lines: Li
         {Math.abs(ro) >= 0.01 && row(<><i>Less :</i> <b>ROUND OFF</b></>, <b>{ro < 0 ? `(-)${m2(-ro)}` : m2(ro)}</b>)}
         <tr className="ie-total"><td className="r"><b>Total</b> <span className="muted" style={{ marginLeft: 16 }}>{qty(qtyTot)} {[...units].filter(Boolean).join(', ')}</span></td><td className="r ie-amt"><b>₹ {m2(total)}</b></td></tr>
       </tbody></table>
+      {lines.length > 0 && <CostStrip screen gross={gross} disc={gross - taxable} taxable={taxable} tax={tax} inter={interstate} charges={ch} roundOff={ro} total={total} />}
       <div className="ie-words"><span><span className="ie-lbl">Amount Chargeable (in words)</span><br /><b>{words(total)}</b></span>
         <span className="r"><span className="ie-lbl">E. &amp; O.E</span>{prevBal != null && <><br />Previous Balance: <b>₹ {m2(Math.abs(prevBal))} {prevBal >= 0 ? 'Dr' : 'Cr'}</b></>}</span></div>
     </>
@@ -171,7 +172,12 @@ export function SaleInvoiceForm({ docType, doc, onClose, onSaved }: { docType: s
     setF((s: any) => ({ ...s, price_type: cust.price_type ?? 'retail' }));
     setBuyer({ name: cust.business_name || cust.name, address: cust.billing_address || cust.address || '', contact_person: '', mobile: cust.mobile ?? '', gstin: cust.gstin ?? '', state: cust.state ?? '' });
   }, [cust?.id]); // eslint-disable-line
-  useEffect(() => { setLines((ls) => ls.map((l) => { const pr = products.find((x) => x.id === l.product_id); return pr ? { ...l, rate: Number(pr[priceKey] ?? l.rate) } : l; })); }, [priceKey]); // eslint-disable-line
+  // only when the price list is changed by hand — never on opening a bill for editing (that would wipe rates typed earlier)
+  const firstPrice = useRef(true);
+  useEffect(() => {
+    if (firstPrice.current) { firstPrice.current = false; return; }
+    setLines((ls) => ls.map((l) => { const pr = products.find((x) => x.id === l.product_id); return pr ? { ...l, rate: Number(pr[priceKey] ?? l.rate) } : l; }));
+  }, [priceKey]); // eslint-disable-line
   const stockOf = (pid: number) => Number(products.find((x) => x.id === pid)?.stock ?? 0);
   const interstate = !!(p.state && buyer.state && p.state.trim().toLowerCase() !== buyer.state.trim().toLowerCase());
   const pickCode = (v: string) => { setCode(v); const c = (customers.data ?? []).find((x) => String(x.code) === v.trim()); if (c) setF((s: any) => ({ ...s, customer_id: c.id })); };
@@ -186,7 +192,7 @@ export function SaleInvoiceForm({ docType, doc, onClose, onSaved }: { docType: s
     const body: any = {
       ...f, doc_type: docType, submit, items: linesBody(lines), charges: charges.filter((c) => c.label && Number(c.amount) > 0),
       customer_name: f.customer_id ? '' : buyer.name, customer_mobile: f.customer_id ? '' : buyer.mobile, customer_address: f.customer_id ? '' : buyer.address,
-      billing_address: buyer.address, save_customer: !f.customer_id && f.save_customer,
+      billing_address: buyer.address, save_customer: !f.customer_id && f.save_customer, customer_gstin: buyer.gstin, customer_state: buyer.state,
       delivery_address: sameShip ? '' : ship.address,
       meta: { ...m, bill_contact_person: buyer.contact_person, ...(sameShip ? {} : { ship_name: ship.name, ship_address: ship.address, ship_contact: ship.mobile, ship_gstin: ship.gstin, ship_state: ship.state }) },
     };
@@ -266,11 +272,12 @@ export function SaleInvoiceForm({ docType, doc, onClose, onSaved }: { docType: s
           <textarea className="ie-in" rows={3} value={f.terms || p.bill_footer_note || p.terms || ''} onChange={set('terms')} /></details>
       </div>
       {newCust !== null && <PartyQuick entity="customers" name={newCust} onClose={() => setNewCust(null)} onSaved={(r) => { setNewCust(null); customers.reload(); setF((x: any) => ({ ...x, customer_id: String(r.id) })); }} />}
+      {a.err && <div className="big-error" role="alert" style={{ marginTop: 10 }}>⚠ {a.err}</div>}
       <div className="row" style={{ marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
         <button className="btn ghost" disabled={a.busy} onClick={() => save(false)}>💾 Save as draft (can edit)</button>
         <button className="btn" disabled={a.busy} onClick={() => save(true)}>{docType === 'quotation' ? '✔ Finalise quotation' : '✔ Finalise bill'}</button>
       </div>
-      <p className="muted">Draft = proforma, still editable. Final = locked; stock and accounts are updated. Discount above the allowed limit or udhari above the credit limit goes for approval.</p>
+      <p className="muted">Draft = still editable (prints as "Invoice"). Final = locked "Tax Invoice"; stock and accounts are updated. Discount above the allowed limit or udhari above the credit limit goes for approval.</p>
     </Drawer>
   );
 }

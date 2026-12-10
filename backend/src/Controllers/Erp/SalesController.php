@@ -61,6 +61,9 @@ final class SalesController extends Base
         $type = $this->req->input('doc_type', 'invoice') === 'quotation' ? 'quotation' : 'invoice';
         $cust = $this->req->int('customer_id');
         $c = null;
+        // buyer GSTIN typed on the bill: must be a real GSTIN; state comes from it
+        $bGst = \App\Services\Erp\Gst::assert($this->req->input('customer_gstin'), 'customer_gstin');
+        $bState = trim((string) $this->req->input('customer_state')) ?: ($bGst['state'] ?? null);
         if ($cust) {
             $c = Db::one('SELECT * FROM customers WHERE id = ? AND company_id = ?', [$cust, $this->cid]);
             if (!$c) throw HttpError::badRequest('Unknown customer');
@@ -72,11 +75,19 @@ final class SalesController extends Base
             else {
                 $cust = Db::insert('customers', ['company_id' => $this->cid, 'name' => mb_substr(trim($this->req->input('customer_name')), 0, 160), 'mobile' => $mob,
                     'address' => $this->req->input('customer_address') ?: null, 'billing_address' => $this->req->input('customer_address') ?: null,
+                    'gstin' => $bGst['gstin'] ?? null, 'pan' => $bGst['pan'] ?? null, 'state' => $bState,
                     'type' => 'Retail Customer', 'price_type' => 'retail', 'sales_user_id' => $this->uid(),
                     'code' => (string) ((int) Db::value('SELECT COALESCE(MAX(CAST(code AS UNSIGNED)),0) FROM customers WHERE company_id = ?', [$this->cid]) + 1)]);
                 Audit::log($this->cid, $this->uid(), 'customer', $cust, 'created', ['from' => 'walk-in bill']);
             }
             $c = Db::one('SELECT * FROM customers WHERE id = ?', [$cust]);
+        }
+        // saved customer: GSTIN / state typed on the bill fill the gaps in the customer record (so the next bill and Tally use them)
+        if ($c && ($bGst || $bState)) {
+            $fix = [];
+            if ($bGst && empty($c['gstin'])) $fix += ['gstin' => $bGst['gstin'], 'pan' => $c['pan'] ?: $bGst['pan']];
+            if ($bState && empty($c['state'])) $fix['state'] = $bState;
+            if ($fix) { Db::update('customers', (int) $c['id'], $fix); $c = array_merge($c, $fix); }
         }
         $priceType = in_array($this->req->input('price_type'), ['retail', 'wholesale', 'contractor'], true) ? $this->req->input('price_type') : ($c['price_type'] ?? 'retail');
         [$lines, $sub, $disc, $tax, $total] = $this->lines((array) $this->req->input('items', []), true, $priceType . '_price');
@@ -96,7 +107,7 @@ final class SalesController extends Base
             $mt = is_string($mt) ? (json_decode($mt, true) ?: []) : (array) $mt;
             if (empty($mt['delivery_at'])) throw HttpError::badRequest('Missing fields: delivery_at — when should the material reach the customer? (date & time)');
         }
-        if ($type === 'invoice' && $this->req->input('submit')) \App\Services\Erp\Stock::assertAvailable($this->cid, $this->warehouse($this->req->int('warehouse_id')), $lines);
+        if ($type === 'invoice' && $this->req->input('submit')) \App\Services\Erp\Stock::assertForSale($this->cid, $this->warehouse($this->req->int('warehouse_id')), $lines);
         $data = ['doc_type' => $type, 'customer_id' => $cust, 'customer_name' => $c ? null : ($this->req->input('customer_name') ?: null),
                  'customer_mobile' => $c ? null : (preg_replace('/\D/', '', (string) $this->req->input('customer_mobile')) ?: null),
                  'price_type' => $priceType, 'warehouse_id' => $this->warehouse($this->req->int('warehouse_id')), 'payment_mode' => $mode,
@@ -149,7 +160,7 @@ final class SalesController extends Base
                 foreach (Db::all("SELECT id FROM users WHERE company_id = ? AND is_active = 1 AND (role IN ('owner','manager') OR erp_role_id IN (SELECT id FROM erp_roles WHERE perms LIKE '%sales_final%'))", [$this->cid]) as $u) {
                     \App\Services\Notifier::notify($this->cid, (int) $u['id'], 'approval_needed', 'Bill draft to finalise', ($c['name'] ?? $this->req->input('customer_name') ?? 'Walk-in') . ' · ₹' . number_format($total), null, null);
                 }
-            } else $this->doSubmit($id, $type);
+            } else $notice = $this->doSubmit($id, $type);
         }
         $this->req->params['id'] = $id;
         return $this->show() + ['notice' => $notice];
@@ -162,24 +173,34 @@ final class SalesController extends Base
         return $p !== '' ? mb_substr($p, 0, 10) : 'INV';
     }
 
-    private function doSubmit(int $id, string $type): void
+    /** Finalise; returns a message when the bill did not become final right away (approval) or stock went short */
+    private function doSubmit(int $id, string $type): ?string
     {
         $st = Db::value('SELECT status FROM sales_docs WHERE id = ?', [$id]);
         if (!in_array($st, ['draft', 'rejected'], true)) throw HttpError::badRequest('This ' . ($type === 'quotation' ? 'quotation' : 'bill') . ' is already ' . str_replace('_', ' ', $st) . '. Nothing to submit.');
-        if ($type === 'quotation') { Db::update('sales_docs', $id, ['status' => 'final']); return; }
+        if ($type === 'quotation') { Db::update('sales_docs', $id, ['status' => 'final']); return null; }
         // sales staff only make drafts — finalising a bill needs the "Finalise bills" permission
         if (!\App\Services\Erp\Perm::can($this->user, 'sales_final', true)) {
             throw HttpError::forbidden('Saved as draft. Only the accountant / manager can finalise a bill — they will see it under Sales → Drafts.');
         }
-        Docs::submitInvoice($this->cid, $id, $this->user);
+        $doc = Db::one('SELECT warehouse_id FROM sales_docs WHERE id = ?', [$id]);
+        $short = \App\Services\Erp\Stock::shortages($this->cid, (int) $doc['warehouse_id'], Db::all('SELECT product_id, qty FROM sales_doc_items WHERE doc_id = ?', [$id]));
+        $st = Docs::submitInvoice($this->cid, $id, $this->user);
+        $msg = [];
+        if ($st === 'pending_approval') {
+            $why = Db::value("SELECT summary FROM approvals WHERE doc_type = 'sales_invoice' AND doc_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1", [$id]);
+            $msg[] = 'Sent for approval (' . ($why ?: 'needs approval') . '). It becomes final when approved — Approvals page.';
+        }
+        if ($short) $msg[] = 'Stock was less for: ' . implode(', ', array_map(fn($x) => $x['name'] . ' (had ' . rtrim(rtrim(number_format($x['have'], 2, '.', ''), '0'), '.') . ')', $short)) . ' — stock is now minus; add a GRN / opening stock.';
+        return $msg ? implode(' ', $msg) : null;
     }
 
     public function submit(): array
     {
         $this->need('sales');
         $s = $this->show();
-        $this->doSubmit((int) $s['id'], $s['doc_type']);
-        return $this->show();
+        $notice = $this->doSubmit((int) $s['id'], $s['doc_type']);
+        return $this->show() + ['notice' => $notice];
     }
 
     /** POST /erp/sales/{id}/share — link for the customer (proforma approval / bill copy + UPI pay) + ready WhatsApp text */
@@ -197,7 +218,7 @@ final class SalesController extends Base
         $url = $base . '/p/' . $token;
         $p = BusinessController::profileOf($this->cid);
         $due = $isBill ? max(0, (float) $s['total'] - (float) $s['paid_amount']) : (float) $s['total'];
-        $kind = $isBill ? 'bill' : ($s['doc_type'] === 'quotation' ? 'quotation' : 'proforma bill');
+        $kind = $isBill ? 'bill' : ($s['doc_type'] === 'quotation' ? 'quotation' : 'bill');
         $text = "Namaste {$s['party_name']} ji,\n" . ($isBill ? "Your bill {$s['doc_no']} from {$p['display_name']}: ₹" . number_format((float) $s['total'], 2) . ($due > 0.5 ? " (balance ₹" . number_format($due, 2) . ")" : ' — fully paid, thank you!')
                 : "Please check your $kind {$s['doc_no']} from {$p['display_name']} for ₹" . number_format((float) $s['total'], 2) . " and tap Approve.")
               . "\nView" . ($isBill && $due > 0.5 && $p['upi_id'] ? ' & pay by UPI' : '') . ": $url\n— {$p['display_name']}" . ($p['phone'] ? ", {$p['phone']}" : '');

@@ -291,18 +291,24 @@ export function TallySync() {
             </details>
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn" disabled={a.busy} onClick={() => a.run(async () => { await api('/erp/tally/settings', { body: f }); s.reload(); })}>Save</button>
-              {s.data?.token && <a className="btn ghost" href={downloadUrl('/erp/tally/connector')}><Icon name="download" /> Download connector for Tally PC</a>}
+              {s.data?.token && <a className="btn ghost" href={downloadUrl('/erp/tally/connector')}><Icon name="download" /> Download connector (KeshavTally.bat)</a>}
             </div>
             <ol className="muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
               <li>In TallyPrime: F1 Help → Settings → Connectivity → TallyPrime acts as <b>Both</b>, port <b>9000</b>.</li>
-              <li>Download the connector, copy it to the Tally PC, right-click → <b>Run with PowerShell</b> (keep it running; it can be auto-started with Task Scheduler).</li>
+              <li>Download <b>KeshavTally.bat</b>, copy it to the Tally PC (e.g. C:\Keshav) and <b>double-click</b> it. A window opens — keep it open (minimise). If Windows shows "Windows protected your PC" → More info → Run anyway.</li>
+              <li>Auto-start: Task Scheduler → Create task → At log on → Program: the KeshavTally.bat file.</li>
+              <li>Old connector (.ps1) downloaded before 10 Dec? Delete it and use the new .bat.</li>
               <li>Bills, purchases, receipts, payments, expenses and returns appear in Tally within a minute. Customers and vendors are created in Tally automatically.</li>
             </ol>
           </div>
           <div className="stack">
             <Kpi label="Waiting to send" value={count('pending')} /><Kpi label="Failed" value={count('failed')} tone={count('failed') ? 'red' : undefined} />
             <Kpi label="Sent" value={count('synced')} sub={s.data?.last_sync ? `last ${dt(s.data.last_sync)}` : undefined} />
-            <Kpi label="Connector last seen" value={s.data?.connector_seen ? dt(s.data.connector_seen) : 'Never'} />
+            <Kpi label="Connector last seen" value={s.data?.connector_seen ? dt(s.data.connector_seen) : 'Never'}
+              tone={!s.data?.connector_seen || Date.now() - new Date(String(s.data.connector_seen).replace(' ', 'T')).getTime() > 5 * 60e3 ? 'red' : undefined}
+              sub={!s.data?.connector_seen ? 'Connector not running on the Tally PC' : Date.now() - new Date(String(s.data.connector_seen).replace(' ', 'T')).getTime() > 5 * 60e3 ? 'Not running now — start KeshavTally.bat' : s.data.connector_version === '2' ? 'Running' : 'Old connector — download the new .bat'} />
+            <Kpi label="TallyPrime on that PC" value={s.data?.tally_status === 'ok' ? 'Reachable' : s.data?.tally_status === 'down' ? 'Not reachable' : '—'} tone={s.data?.tally_status === 'down' ? 'red' : undefined}
+              sub={s.data?.tally_status === 'down' ? 'Open TallyPrime + company; F1 > Settings > Connectivity: Both, port 9000' : undefined} />
             <div className="row">
               <button className="btn ghost sm" onClick={() => a.run(async () => { await api('/erp/tally/retry', { body: {} }); q.reload(); s.reload(); })}>Retry failed</button>
               <button className="btn ghost sm" onClick={() => a.run(async () => { const r = await api('/erp/tally/resync-all', { body: {} }); alert(`${r.queued} documents queued`); q.reload(); s.reload(); })}>Send all old documents</button>

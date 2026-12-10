@@ -441,7 +441,7 @@ export function PartyQuick({ entity, name, onClose, onSaved }: { entity: 'vendor
       <div className="grid g2">
         <Field label="Name / firm" name="name"><input value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
         <Field label="Mobile"><input value={f.mobile} inputMode="tel" onChange={(e) => set('mobile', e.target.value)} /></Field>
-        <Field label="GSTIN"><input value={f.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} placeholder="06AAAAA0000A1Z5" /></Field>
+        <Field label="GSTIN"><GstinInput value={f.gstin} onChange={(v) => set('gstin', v)} onValid={(g) => setF((x: any) => ({ ...x, state: x.state || g.state }))} /></Field>
         <Field label="State"><input value={f.state} onChange={(e) => set('state', e.target.value)} placeholder="Haryana" /></Field>
       </div>
       <Field label="Address"><textarea rows={2} value={f.address} onChange={(e) => set('address', e.target.value)} /></Field>
@@ -465,5 +465,40 @@ export function PartySelect({ entity, value, onChange, placeholder, label }: {
         onCreate={(s) => setAdding(s)} createWhat={entity === 'vendors' ? 'new vendor' : 'new customer'} />
       {adding !== null && <PartyQuick entity={entity} name={adding} onClose={() => setAdding(null)} onSaved={(r) => { setAdding(null); list.reload(); onChange(String(r.id)); }} />}
     </>
+  );
+}
+
+
+// ───────── GSTIN check (format, state code, check digit — same as the server) ─────────
+export const GST_STATES: Record<string, string> = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
+  '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu',
+  '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman and Nicobar Islands',
+  '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory',
+};
+export function gstCheck(raw: string): { valid: boolean; error?: string; state?: string; code?: string; pan?: string } {
+  const g = String(raw || '').toUpperCase().replace(/\s+/g, '');
+  if (!g) return { valid: false };
+  if (g.length !== 15) return { valid: false, error: `${g.length}/15 characters` };
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return { valid: false, error: 'Format wrong — like 06ABCDE1234F1Z5' };
+  const code = g.slice(0, 2);
+  if (!GST_STATES[code]) return { valid: false, error: `State code ${code} does not exist` };
+  const ch = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let sum = 0;
+  for (let i = 0; i < 14; i++) { const v = ch.indexOf(g[i]) * (i % 2 === 0 ? 1 : 2); sum += Math.floor(v / 36) + (v % 36); }
+  if (g[14] !== ch[(36 - (sum % 36)) % 36]) return { valid: false, error: 'Not a valid GSTIN — check for a typing mistake' };
+  return { valid: true, state: GST_STATES[code], code, pan: g.slice(2, 12) };
+}
+
+/** GSTIN box with live check: ✓ Valid · Haryana · PAN …  /  ✗ reason. onValid gives state + PAN to fill other fields. */
+export function GstinInput({ value, onChange, onValid, className, placeholder }: { value: string; onChange: (v: string) => void; onValid?: (r: { state: string; code: string; pan: string }) => void; className?: string; placeholder?: string }) {
+  const r = gstCheck(value);
+  return (
+    <div className="gst-in">
+      <input className={className} value={value} maxLength={15} placeholder={placeholder ?? 'GSTIN e.g. 06ABCDE1234F1Z5'}
+        onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s+/g, ''); onChange(v); const c = gstCheck(v); if (c.valid && onValid) onValid({ state: c.state!, code: c.code!, pan: c.pan! }); }} />
+      {value ? <small className={r.valid ? 'gst-ok' : 'gst-bad'}>{r.valid ? `✓ Valid GSTIN · ${r.state} · PAN ${r.pan}` : `✗ ${r.error}`}</small> : null}
+    </div>
   );
 }

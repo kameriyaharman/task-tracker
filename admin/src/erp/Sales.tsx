@@ -59,7 +59,7 @@ export function SalesDetail() {
       <Topbar title={`${s.doc_type === 'quotation' ? 'Quotation' : 'Bill'} ${s.doc_no}`} action={
         <div className="row">
           {w && isDraft && <button className="btn ghost" onClick={() => setEdit(true)}>Edit</button>}
-          {isDraft && (s.can_finalise || s.doc_type === 'quotation') && <button className="btn" onClick={() => a.run(async () => { await api(`/erp/sales/${id}/submit`, { body: {} }); reload(); window.scrollTo(0, 0); })}>✔ Finalise</button>}
+          {isDraft && (s.can_finalise || s.doc_type === 'quotation') && <button className="btn" onClick={() => a.run(async () => { const r = await api<any>(`/erp/sales/${id}/submit`, { body: {} }); reload(); window.scrollTo(0, 0); if (r?.notice) alert(r.notice); })}>✔ Finalise</button>}
           {s.status !== 'cancelled' && <button className="btn ghost wa" onClick={share}><Icon name="whatsapp" /> {s.doc_type === 'invoice' && s.status === 'final' ? 'Send bill on WhatsApp' : 'Send for customer approval'}</button>}
           {w && s.doc_type === 'quotation' && s.status === 'final' && <button className="btn" onClick={() => a.run(async () => { const r = await api(`/erp/sales/${id}/convert`, { body: {} }); nav(`/erp/sales/${r.id}`); })}>Convert to bill</button>}
           {s.doc_type === 'invoice' && s.status === 'final' && balance > 0.5 && s.customer_id && (can(meta, 'accounts', true) || can(meta, 'recovery', true)) && <button className="btn ok" onClick={() => setPay(true)}>Receive payment</button>}
@@ -71,7 +71,7 @@ export function SalesDetail() {
       } />
       {a.err && <div className="big-error" role="alert">⚠ {a.err}</div>}
       {locked && s.status !== 'cancelled' && <div className="lock-note">🔒 {s.status === 'final' ? 'Final — locked. Changes need a sales return or a new bill.' : s.status === 'pending_approval' ? 'Waiting for approval — locked until approved or rejected.' : `This is ${s.status}.`}</div>}
-      {isDraft && s.doc_type === 'invoice' && !s.can_finalise && <div className="lock-note">📝 Draft / proforma. The accountant or manager will finalise it.</div>}
+      {isDraft && s.doc_type === 'invoice' && !s.can_finalise && <div className="lock-note">📝 Draft invoice. The accountant or manager will finalise it.</div>}
       {s.customer_approval !== 'none' && (
         <div className={`lock-note ${s.customer_approval === 'approved' ? 'ok' : s.customer_approval === 'changes' ? 'warn' : ''}`}>
           {s.customer_approval === 'sent' && '📤 Sent to customer — waiting for their approval on WhatsApp link.'}

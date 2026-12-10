@@ -5,7 +5,7 @@ import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
-import { DataTable, History, NoAccess, Select, Tabs, can, qty, rs, useAction, useMeta } from './common';
+import { DataTable, GstinInput, History, NoAccess, Select, Tabs, can, qty, rs, useAction, useMeta } from './common';
 
 const TABS: [string, string][] = [['products', 'Products'], ['customers', 'Customers'], ['vendors', 'Vendors'], ['setup', 'Godowns, categories & units']];
 
@@ -200,7 +200,7 @@ function PartyForm({ kind, p, onClose, onSaved, readOnly }: { kind: 'customers' 
           <Field label="Mobile"><input value={f.mobile ?? ''} onChange={(e) => set('mobile', e.target.value)} /></Field>
           <Field label="WhatsApp no."><input value={f.whatsapp ?? ''} onChange={(e) => set('whatsapp', e.target.value)} placeholder="same as mobile if empty" /></Field>
           <Field label="Email"><input type="email" value={f.email ?? ''} onChange={(e) => set('email', e.target.value)} /></Field>
-          <Field label="GSTIN"><input value={f.gstin ?? ''} onChange={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} /></Field>
+          <Field label="GSTIN"><GstinInput value={f.gstin ?? ''} onChange={(v) => set('gstin', v)} onValid={(g) => setF((x: any) => ({ ...x, state: x.state || g.state, pan: x.pan || g.pan }))} /></Field>
           <Field label="PAN (optional)"><input value={f.pan ?? ''} onChange={(e) => set('pan', e.target.value.toUpperCase())} maxLength={10} placeholder="ABCDE1234F" /></Field>
           <Field label="Date of birth"><DateInput value={f.dob ?? ''} onChange={(e) => set('dob', e.target.value)} /></Field>
           <Field label="Anniversary"><DateInput value={f.anniversary ?? ''} onChange={(e) => set('anniversary', e.target.value)} /></Field>

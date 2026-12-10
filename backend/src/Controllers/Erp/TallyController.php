@@ -18,6 +18,8 @@ final class TallyController extends Base
         $s['counts'] = Db::all('SELECT status, COUNT(*) AS n FROM tally_queue WHERE company_id = ? GROUP BY status', [$this->cid]);
         $s['last_sync'] = Db::value("SELECT MAX(synced_at) FROM tally_queue WHERE company_id = ? AND status = 'synced'", [$this->cid]);
         $s['connector_seen'] = $s['connector_seen'] ?? null;
+        $s['tally_status'] = $s['tally_status'] ?? null;
+        $s['connector_version'] = $s['connector_version'] ?? null;
         return $s;
     }
 
@@ -75,6 +77,9 @@ final class TallyController extends Base
             $s = json_decode((string) $c['erp_settings'], true) ?: [];
             if (!empty($s['tally']['token']) && hash_equals($s['tally']['token'], $token)) {
                 $s['tally']['connector_seen'] = date('Y-m-d H:i:s');
+                $tq = $this->req->query['tally'] ?? null;
+                if ($tq !== null) $s['tally']['tally_status'] = $tq === 'ok' ? 'ok' : 'down';
+                $s['tally']['connector_version'] = (string) ($this->req->query['v'] ?? '1');
                 Db::update('companies', (int) $c['id'], ['erp_settings' => json_encode($s)]);
                 return (int) $c['id'];
             }
@@ -114,10 +119,16 @@ final class TallyController extends Base
         $s = Tally::settings($this->cid);
         if (empty($s['token'])) throw HttpError::badRequest('Save Tally settings first');
         $api = rtrim((string) (getenv('PUBLIC_API_URL') ?: ((isset($_SERVER['HTTP_HOST']) ? 'https://' . $_SERVER['HTTP_HOST'] : '') . '/api')), '/');
-        $script = file_get_contents(dirname(__DIR__, 3) . '/tally/KeshavTallyConnector.ps1');
-        $script = str_replace(['__API_URL__', '__TOKEN__', '__TALLY_URL__'], [$api, $s['token'], $s['url'] ?? 'http://localhost:9000'], $script);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('Content-Disposition: attachment; filename="KeshavTallyConnector.ps1"');
-        echo $script;
+        $ps = file_get_contents(dirname(__DIR__, 3) . '/tally/KeshavTallyConnector.ps1');
+        $ps = str_replace(['__API_URL__', '__TOKEN__', '__TALLY_URL__'], [$api, $s['token'], $s['url'] ?? 'http://localhost:9000'], $ps);
+        // One double-click file: a .bat that runs the PowerShell part below it with ExecutionPolicy Bypass
+        // (a downloaded .ps1 is often blocked by Windows; "Run with PowerShell" also closes on the first error).
+        $bat = "@echo off\r\ntitle Keshav - Tally connector\r\necho Starting Keshav - Tally connector... keep this window open.\r\n"
+             . 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=Get-Content -LiteralPath \'%~f0\' -Raw; $m=\'#\'+\'PS\'+\'START\'; Invoke-Expression ($s.Substring($s.IndexOf($m)+$m.Length))"' . "\r\n"
+             . "echo.\r\necho Connector stopped. Press any key to close.\r\npause >nul\r\nexit /b\r\n#PSSTART\r\n"
+             . str_replace(["\r\n", "\n"], ["\n", "\r\n"], $ps);
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="KeshavTally.bat"');
+        echo $bat;
     }
 }

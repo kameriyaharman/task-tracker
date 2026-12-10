@@ -99,7 +99,7 @@ final class Docs
         $doc = Db::one("SELECT * FROM sales_docs WHERE id = ? AND company_id = ? AND doc_type = 'invoice'", [$id, $cid]);
         if (!in_array($doc['status'], ['draft', 'rejected'], true)) throw HttpError::badRequest('Invoice already submitted');
         $items = Db::all('SELECT * FROM sales_doc_items WHERE doc_id = ?', [$id]);
-        Stock::assertAvailable($cid, (int) $doc['warehouse_id'], $items);
+        Stock::assertForSale($cid, (int) $doc['warehouse_id'], $items);
 
         $checks = ['sales_discount' => (float) $doc['max_discount_pct'] > 0 ? (float) $doc['max_discount_pct'] : null];
         if ($doc['payment_mode'] === 'credit') {
@@ -107,7 +107,8 @@ final class Docs
             $c = Db::one('SELECT * FROM customers WHERE id = ?', [$doc['customer_id']]);
             $after = Ledger::customerOutstanding($cid, (int) $c['id']) + (float) $doc['total'];
             $over = $after - (float) $c['credit_limit'];
-            if ($over > 0.005) $checks['credit_limit'] = $over;
+            // credit limit 0 = no limit set for this customer
+            if ((float) $c['credit_limit'] > 0 && $over > 0.005) $checks['credit_limit'] = $over;
         }
         $party = $doc['customer_id'] ? Db::value('SELECT name FROM customers WHERE id = ?', [$doc['customer_id']]) : ($doc['customer_name'] ?: 'Walk-in');
         $why = [];
@@ -129,7 +130,7 @@ final class Docs
             $doc = Db::one('SELECT * FROM sales_docs WHERE id = ? AND company_id = ? FOR UPDATE', [$id, $cid]);
             if ($doc['status'] === 'final') return;
             $items = Db::all('SELECT * FROM sales_doc_items WHERE doc_id = ?', [$id]);
-            Stock::assertAvailable($cid, (int) $doc['warehouse_id'], $items);
+            Stock::assertForSale($cid, (int) $doc['warehouse_id'], $items);
             foreach ($items as $it) Stock::move($cid, (int) $it['product_id'], (int) $doc['warehouse_id'], -(float) $it['qty'], 'sale', $id, $by, (float) $it['rate'], $doc['doc_no']);
             $due = $doc['payment_mode'] === 'credit' && $doc['customer_id']
                 ? date('Y-m-d', strtotime($doc['doc_date'] . ' +' . (int) Db::value('SELECT credit_days FROM customers WHERE id = ?', [$doc['customer_id']]) . ' days'))
