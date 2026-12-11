@@ -168,7 +168,8 @@ final class AccountsController extends Base
             $rows = Db::all("SELECT doc_date AS dt, doc_no AS no, 'Invoice' AS kind, total AS debit, 0 AS credit FROM sales_docs WHERE customer_id = ? AND doc_type = 'invoice' AND status = 'final'
                              UNION ALL SELECT pay_date, pay_no, CONCAT('Receipt (', mode, ')'), 0, amount FROM payments WHERE party_type = 'customer' AND party_id = ? AND direction = 'in' AND status = 'approved'
                              UNION ALL SELECT DATE(created_at), return_no, 'Sales return', 0, total FROM returns_docs WHERE type = 'sales' AND party_id = ? AND status = 'approved'
-                             ORDER BY dt, no", [$id, $id, $id]);
+                             UNION ALL SELECT due_on, COALESCE(ref_no, CONCAT('DUE-', id)), CONCAT('Udhari added', IF(note IS NULL OR note = '', '', CONCAT(' · ', note))), amount, 0 FROM customer_dues WHERE customer_id = ? AND status = 'active'
+                             ORDER BY dt, no", [$id, $id, $id, $id]);
         } else {
             $p = Db::one('SELECT * FROM vendors WHERE id = ? AND company_id = ?', [$id, $this->cid]);
             $rows = Db::all("SELECT COALESCE(bill_date, DATE(created_at)) AS dt, COALESCE(bill_no, grn_no) AS no, 'Purchase bill' AS kind, 0 AS debit, total AS credit FROM grns WHERE vendor_id = ? AND status = 'approved'

@@ -1,7 +1,7 @@
 import { DateInput } from '../dateinput';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api';
+import { api, fileUrl } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
@@ -168,7 +168,6 @@ function PartyForm({ kind, p, onClose, onSaved, readOnly }: { kind: 'customers' 
     const fd = new FormData(); Array.from(files).forEach((x) => fd.append('files[]', x)); fd.append('label', docLabel);
     await api(`/erp/files/${isC ? 'customer' : 'vendor'}/${p.id}`, { body: fd }); full.reload();
   });
-  const token = localStorage.getItem('wt_token');
   const setContact = (i: number, k: string, v: string) => set('contacts', f.contacts.map((c: any, j: number) => (j === i ? { ...c, [k]: v } : c)));
   const d = full.data;
   return (
@@ -270,7 +269,7 @@ function PartyForm({ kind, p, onClose, onSaved, readOnly }: { kind: 'customers' 
           <>
             {(d?.files ?? []).map((x: any) => (
               <div key={x.id} className="list-item between">
-                <a href={`/api/files/${x.id}?token=${token}`} target="_blank" rel="noreferrer">📄 {x.file_name}</a>
+                <a href={fileUrl(x.id)} target="_blank" rel="noreferrer">📄 {x.file_name}</a>
                 {!readOnly && <button className="link" onClick={() => confirm('Remove this document?') && a.run(async () => { await api(`/erp/files/${x.id}`, { method: 'DELETE' }); full.reload(); })}>Remove</button>}
               </div>
             ))}

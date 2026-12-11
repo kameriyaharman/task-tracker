@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { downloadUrl } from '../api';
+import { download } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { minutes, thisMonth, timeOf } from '../format';
@@ -15,7 +15,7 @@ export default function Attendance() {
   return (
     <>
       <Topbar title="Attendance & timesheets"
-        action={<a className="btn" href={downloadUrl('/attendance/export', { month })}><Icon name="download" /> Export payroll</a>} />
+        action={<button className="btn" onClick={() => download('/attendance/export', { month }, `payroll-${month}.csv`)}><Icon name="download" /> Export payroll</button>} />
       <ErrorBox msg={today.error || reg.error} />
       <div className="grid g12" style={{ marginBottom: 14 }}>
         <div className="card">
@@ -61,7 +61,7 @@ export default function Attendance() {
       </div>
 
       <div className="card">
-        <h3>Timesheet · this week <a className="link" href={downloadUrl('/reports/export', { type: 'timesheet', month })}>Export month</a></h3>
+        <h3>Timesheet · this week <button className="link" onClick={() => download('/reports/export', { type: 'timesheet', month }, `timesheet-${month}.csv`)}>Export month</button></h3>
         {!ts.data ? <Loading /> : ts.data.rows.length ? (
           <table className="t">
             <thead><tr><th>Employee</th><th>Work</th><th>Category</th><th>Hours</th></tr></thead>

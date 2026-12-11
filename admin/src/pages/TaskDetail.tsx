@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, downloadUrl } from '../api';
+import { api, fileUrl } from '../api';
 import { useApi } from '../hooks';
 import { dueLabel, timeOf, dateOf } from '../format';
 import { Drawer, ErrorBox, Icon, Loading, Pri, TaskStatus } from '../ui';
@@ -234,10 +234,10 @@ export default function TaskDetail({ id, onClose, onChanged }: { id: number; onC
               <div className="muted" style={{ marginBottom: 6 }}>Attachments & proof</div>
               <div className="attach-list">
                 {t.attachments.map((a: any) => a.kind === 'voice' ? (
-                  <div key={a.id} className="attach-chip voice"><span>🎤</span><audio controls preload="none" src={downloadUrl(`/files/${a.id}`)} /></div>
+                  <div key={a.id} className="attach-chip voice"><span>🎤</span><audio controls preload="none" src={fileUrl(a.id)} /></div>
                 ) : (
-                  <a key={a.id} className="attach-chip" href={a.kind === 'link' ? a.file_name : downloadUrl(`/files/${a.id}`)} target="_blank" rel="noreferrer">
-                    {a.kind === 'image' ? <img src={downloadUrl(`/files/${a.id}`)} alt="" /> : <span>{a.kind === 'link' ? '🔗' : '📄'}</span>}
+                  <a key={a.id} className="attach-chip" href={a.kind === 'link' ? a.file_name : fileUrl(a.id)} target="_blank" rel="noreferrer">
+                    {a.kind === 'image' ? <img src={fileUrl(a.id)} alt="" /> : <span>{a.kind === 'link' ? '🔗' : '📄'}</span>}
                     <span>{a.kind === 'image' ? 'Photo' : a.file_name.length > 24 ? a.file_name.slice(0, 22) + '…' : a.file_name}{a.entity_type === 'task_proof' ? ' (proof)' : ''}</span>
                   </a>
                 ))}

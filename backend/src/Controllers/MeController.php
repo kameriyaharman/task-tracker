@@ -81,4 +81,10 @@ final class MeController extends Controller
             'unread_notifications' => (int) Db::value('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$uid]),
         ];
     }
+
+    /** GET /me/media-key — key for <img>/<audio> file links (files only, 12 hours) */
+    public function mediaKey(): array
+    {
+        return ['key' => \App\Core\Auth::mediaKey($this->user), 'expires_in' => 12 * 3600];
+    }
 }

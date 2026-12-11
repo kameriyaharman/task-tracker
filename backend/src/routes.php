@@ -11,6 +11,7 @@ $r->post('/auth/request-otp', [C\AuthController::class, 'requestOtp'], 'public')
 $r->post('/auth/verify-otp', [C\AuthController::class, 'verifyOtp'], 'public');
 $r->post('/auth/admin-login', [C\AuthController::class, 'adminLogin'], 'public');
 $r->get('/me', [C\MeController::class, 'show']);
+$r->get('/me/media-key', [C\MeController::class, 'mediaKey']);
 $r->patch('/me', [C\MeController::class, 'update']);
 $r->get('/home', [C\MeController::class, 'home']);
 
@@ -208,6 +209,11 @@ $r->get('/erp/open-bills', [E\AccountsController::class, 'openBills']);
 $r->get('/erp/statement', [E\AccountsController::class, 'statement']);
 
 $r->get('/erp/recovery', [E\RecoveryController::class, 'index']);
+$r->get('/erp/modules', [E\ReportController::class, 'modules']);
+$r->post('/erp/modules', [E\ReportController::class, 'modules']);
+$r->get('/erp/recovery/dues', [E\RecoveryController::class, 'dues']);
+$r->post('/erp/recovery/dues', [E\RecoveryController::class, 'addDue']);
+$r->delete('/erp/recovery/dues/{id}', [E\RecoveryController::class, 'cancelDue']);
 $r->get('/erp/recovery/my', [E\RecoveryController::class, 'mine']);
 $r->post('/erp/recovery', [E\RecoveryController::class, 'store']);
 

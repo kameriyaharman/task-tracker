@@ -61,7 +61,14 @@ final class Request
             foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') $h = $v;
         }
         if (preg_match('/Bearer\s+(\S+)/i', $h, $m)) return $m[1];
-        return $this->query['token'] ?? null; // for file downloads / CSV export links
+        return null;
+    }
+
+    /** Media key in a URL (?k=…) — only for showing photos / voice notes in <img>/<audio>; never a login token. */
+    public function mediaKey(): ?string
+    {
+        $k = $this->query['k'] ?? null;
+        return is_string($k) && $k !== '' ? $k : null;
     }
 
     /** Require keys; returns their values. */

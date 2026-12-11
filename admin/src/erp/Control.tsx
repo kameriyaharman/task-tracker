@@ -1,6 +1,6 @@
 import { DateInput } from '../dateinput';
 import { useEffect, useState } from 'react';
-import { api, downloadUrl } from '../api';
+import { api, download } from '../api';
 import { useAuth } from '../auth';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
@@ -244,7 +244,7 @@ export function ErpReports() {
   const r = useApi<any>(`/erp/reports/${type}`, { from, to });
   return (
     <>
-      <Topbar title="Business reports" action={<a className="btn ghost" href={downloadUrl(`/erp/reports/${type}`, { from, to, format: 'csv' })}><Icon name="download" /> Excel (CSV)</a>} />
+      <Topbar title="Business reports" action={<button className="btn ghost" onClick={() => download(`/erp/reports/${type}`, { from, to, format: 'csv' }, `${type}-${from}-${to}.csv`)}><Icon name="download" /> Excel (CSV)</button>} />
       <div className="chips">
         <select value={type} onChange={(e) => setType(e.target.value)}>{REPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <DateInput className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -291,7 +291,7 @@ export function TallySync() {
             </details>
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn" disabled={a.busy} onClick={() => a.run(async () => { await api('/erp/tally/settings', { body: f }); s.reload(); })}>Save</button>
-              {s.data?.token && <a className="btn ghost" href={downloadUrl('/erp/tally/connector')}><Icon name="download" /> Download connector (KeshavTally.bat)</a>}
+              {s.data?.token && <button className="btn ghost" onClick={() => download('/erp/tally/connector', {}, 'KeshavTally.bat')}><Icon name="download" /> Download connector (KeshavTally.bat)</button>}
             </div>
             <ol className="muted" style={{ fontSize: 12.5, lineHeight: 1.7 }}>
               <li>In TallyPrime: F1 Help → Settings → Connectivity → TallyPrime acts as <b>Both</b>, port <b>9000</b>.</li>

@@ -3,7 +3,7 @@ import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { ErrorBox, Field, Icon, Loading } from '../ui';
-import { GstinInput, useAction } from './common';
+import { GstinInput, useAction, useMeta } from './common';
 
 const FIELDS: [string, string, string?][] = [
   ['display_name', 'Business name'], ['tagline', 'Tagline', 'Construction Solution · Hardware · Paint · Electrical'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp no.'],
@@ -46,6 +46,7 @@ export default function Business() {
         <Field label="Terms & conditions (printed on bills, can be changed per bill)"><textarea className="input" rows={5} style={{ width: '100%' }} value={f.terms ?? ''} onChange={(e) => setF({ ...f, terms: e.target.value })} /></Field>
         <Field label="Declaration (printed on bills)"><textarea className="input" rows={2} style={{ width: '100%' }} value={f.declaration ?? ''} placeholder="We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct." onChange={(e) => setF({ ...f, declaration: e.target.value })} /></Field>
         <Field label="Note under the declaration (interest, warranty…)"><textarea className="input" rows={2} style={{ width: '100%' }} value={f.bill_footer_note ?? ''} placeholder={'If payment is not made on due date interest will be charged @18%\nWarranty of all products as per company policy'} onChange={(e) => setF({ ...f, bill_footer_note: e.target.value })} /></Field>
+        <ModulesBox />
         <Field label="Billing when stock is less than the bill quantity">
           <select value={f.stock_check ?? 'allow'} onChange={(e) => setF({ ...f, stock_check: e.target.value })}>
             <option value="allow">Allow — finalise the bill, stock goes minus (tells you which items)</option>
@@ -59,5 +60,29 @@ export default function Business() {
         </div>
       </div>
     </>
+  );
+}
+
+
+/** Boss switches whole modules on / off. Old records stay; pages, app tiles and alerts are hidden when off. */
+function ModulesBox() {
+  const m = useApi<{ off: string[]; all: Record<string, string> }>('/erp/modules');
+  const { reload } = useMeta();
+  if (!m.data) return null;
+  const toggle = async (k: string) => {
+    const off = m.data!.off.includes(k) ? m.data!.off.filter((x) => x !== k) : [...m.data!.off, k];
+    await api('/erp/modules', { body: { off } }); m.reload(); reload();
+  };
+  return (
+    <Field label="Modules in use (boss only)">
+      <div className="chips" style={{ margin: 0 }}>
+        {Object.entries(m.data.all).map(([k, l]) => (
+          <button type="button" key={k} className={`chip ${m.data!.off.includes(k) ? '' : 'on'}`} aria-pressed={!m.data!.off.includes(k)} onClick={() => void toggle(k)}>
+            {m.data!.off.includes(k) ? '○' : '✓'} {l}
+          </button>
+        ))}
+      </div>
+      <small className="muted">Switched off (not ticked) = hidden from the admin and the app, no alerts. Old records are kept.</small>
+    </Field>
   );
 }

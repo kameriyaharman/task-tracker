@@ -35,6 +35,9 @@ export default function Login() {
         <Field label="Mobile or email"><input autoFocus value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })} required /></Field>
         <Field label="Password"><PasswordInput value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>
         <button className="btn" style={{ justifyContent: 'center' }} disabled={busy}>{busy ? 'Signing in…' : 'Login'}</button>
+        <p className="muted" style={{ fontSize: 12.5, textAlign: 'center', marginTop: 14 }}>
+          This page is for the boss, managers and office (password).<br />Staff: use the <b>Android app</b> with your mobile no. + 4-digit <b>PIN</b> — <a href="/app">download the app</a>.
+        </p>
       </form>
     </div>
   );

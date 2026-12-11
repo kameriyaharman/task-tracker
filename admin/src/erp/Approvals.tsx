@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, fileUrl } from '../api';
 import { useAuth } from '../auth';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
@@ -49,7 +49,7 @@ export default function Approvals() {
           ['Document', (r) => <a className="link" onClick={() => open(r)}>{r.doc_label}</a>], ['Details', (r) => r.summary],
           ['Amount', (r) => (r.amount ? rs(r.amount) : '—'), 'r'], ['Result', (r) => <St s={r.status} />],
           ['By', (r) => <>{r.acted_by_name} <span className="muted">({r.approver_role === 'owner' ? 'Boss' : 'Manager'})</span><div className="muted">{dt(r.acted_at)}</div></>],
-          ['Remarks', (r) => <>{r.remarks ?? ''}{r.voice_id ? <audio controls preload="none" style={{ height: 30, display: 'block' }} src={`/api/files/${r.voice_id}?token=${localStorage.getItem('wt_token')}`} /> : null}</>],
+          ['Remarks', (r) => <>{r.remarks ?? ''}{r.voice_id ? <audio controls preload="none" style={{ height: 30, display: 'block' }} src={fileUrl(r.voice_id)} /> : null}</>],
         ]} />
       )}
       {deciding && <DecisionModal title={`${deciding.approve ? 'Approve' : 'Reject'} · ${deciding.r.summary}`} approve={deciding.approve} url={`/erp/approvals/${deciding.r.id}`} onClose={() => setDeciding(null)} onDone={() => { reload(); reloadMeta(); }} />}

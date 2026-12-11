@@ -161,25 +161,83 @@ export default function Accounts() {
   );
 }
 
+/** Add udhari without a bill: saved customer (or new name + mobile), amount, date, pay-by, bill/ref no. */
+function AddDue({ customer, onClose, onSaved }: { customer?: any; onClose: () => void; onSaved: (r: any) => void }) {
+  const customers = useList('customers');
+  const { meta } = useMeta();
+  const [f, setF] = useState<any>({ customer_id: customer?.id ?? '', customer_name: '', customer_mobile: '', amount: '', due_on: new Date().toISOString().slice(0, 10), pay_by: '', ref_no: '', note: '', recovery_user_id: '' });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try { onSaved(await api('/erp/recovery/dues', { body: f })); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Drawer title="Add udhari (due)" modal onClose={onClose}>
+      <ErrorBox msg={err} />
+      <Field label="Customer" name="customer_id">
+        <Select value={f.customer_id} onChange={(v) => set('customer_id', v)} placeholder="Choose saved customer — or fill new name below"
+          options={(customers.data ?? []).map((c) => ({ id: c.id, name: `${c.code ? `#${c.code} ` : ''}${c.business_name || c.name}`, sub: c.mobile, mobile: c.mobile }))} />
+      </Field>
+      {!f.customer_id && <div className="grid g2">
+        <Field label="New customer name"><input value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} placeholder="Name / firm" /></Field>
+        <Field label="Mobile"><input value={f.customer_mobile} inputMode="tel" onChange={(e) => set('customer_mobile', e.target.value)} /></Field>
+      </div>}
+      <div className="grid g2">
+        <Field label="Amount due (₹) *" name="amount"><input type="number" min="0" step="any" value={f.amount} onChange={(e) => set('amount', e.target.value)} autoFocus /></Field>
+        <Field label="Bill / reference no."><input value={f.ref_no} onChange={(e) => set('ref_no', e.target.value)} placeholder="Tally bill no., if any" /></Field>
+        <Field label="Date of the sale / due" name="due_on"><DateInput value={f.due_on} max={new Date().toISOString().slice(0, 10)} onChange={(e) => set('due_on', e.target.value)} /></Field>
+        <Field label="Customer will pay by"><DateInput value={f.pay_by} onChange={(e) => set('pay_by', e.target.value)} /></Field>
+      </div>
+      <Field label="Note"><input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="e.g. cement 50 bags, site Sector 4" /></Field>
+      <Field label="Who will collect (recovery person)"><select value={f.recovery_user_id} onChange={(e) => set('recovery_user_id', e.target.value)}>
+        <option value="">Keep as is</option>{(meta?.users ?? []).map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
+      <button className="btn" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save udhari'}</button>
+      <p className="muted">The amount is added to this customer's balance. Collections are recorded with <b>Got payment</b>. A wrong entry can be cancelled from the customer's dues list.</p>
+    </Drawer>
+  );
+}
+
+/** Udhari entries of one customer (added by hand), with cancel for boss / manager / accounts */
+function DuesList({ customer, onClose, onChanged }: { customer: any; onClose: () => void; onChanged: () => void }) {
+  const dues = useApi<any[]>('/erp/recovery/dues', { customer_id: customer.id });
+  const st = useApi<any>('/erp/statement', { party: 'customer', id: customer.id });
+  const a = useAction();
+  return (
+    <Drawer title={`Udhari · ${customer.business_name || customer.name}`} onClose={onClose}>
+      <ErrorBox msg={a.err} />
+      <div className="kpis" style={{ marginBottom: 10 }}><Kpi label="Balance now" value={rs(st.data?.closing ?? customer.outstanding)} tone="red" /></div>
+      <h3>Statement</h3>
+      <DataTable rows={st.data?.rows} empty="No entries" cols={[['Date', (r) => d8(r.dt)], ['No.', (r) => r.no], ['What', (r) => r.kind], ['Due +', (r) => (Number(r.debit) ? rs(r.debit) : ''), 'r'], ['Paid −', (r) => (Number(r.credit) ? rs(r.credit) : ''), 'r'], ['Balance', (r) => <b>{rs(r.balance)}</b>, 'r']]} />
+      <h3 style={{ marginTop: 14 }}>Udhari added by hand</h3>
+      <DataTable rows={dues.data} empty="None" cols={[['Date', (r) => d8(r.due_on)], ['Amount', (r) => rs(r.amount), 'r'], ['Pay by', (r) => d8(r.pay_by)], ['Ref / note', (r) => [r.ref_no, r.note].filter(Boolean).join(' · ')], ['By', (r) => r.by_name],
+        ['', (r) => <button className="link" onClick={() => { if (confirm(`Cancel this udhari of ${rs(r.amount)}?`)) a.run(async () => { await api(`/erp/recovery/dues/${r.id}`, { method: 'DELETE' }); dues.reload(); st.reload(); onChanged(); }); }}>Cancel</button>]]} />
+    </Drawer>
+  );
+}
+
 export function Recovery() {
   const { meta } = useMeta();
   const list = useApi<any[]>('/erp/recovery/my');
   const log = useApi<any[]>('/erp/recovery');
   const [f, setF] = useState<any>(null);
   const [pay, setPay] = useState<any>(null);
+  const [adding, setAdding] = useState<any>(null);
+  const [view, setView] = useState<any>(null);
   const a = useAction();
   if (meta && !can(meta, 'recovery')) return <NoAccess />;
   const w = can(meta, 'recovery', true);
   return (
     <>
-      <Topbar title="Recovery (udhari)" />
+      <Topbar title="Recovery (udhari)" action={w ? <button className="btn" onClick={() => setAdding({})}>＋ Add udhari</button> : undefined} />
       <ErrorBox msg={a.err} />
       <div className="grid g21">
         <DataTable rows={list.data} empty="No pending dues 🎉" cols={[
-          ['Customer', (r) => <>{r.name}<div className="muted"><a href={`tel:${r.mobile}`}><Icon name="phone" size={11} /> {r.mobile}</a></div></>],
+          ['Customer', (r) => <><a href="#" onClick={(e) => { e.preventDefault(); setView(r); }}><b style={{ fontWeight: 600 }}>{r.name}</b></a><div className="muted"><a href={`tel:${r.mobile}`}><Icon name="phone" size={11} /> {r.mobile}</a></div></>],
           ['Due', (r) => <b>{rs(r.outstanding)}</b>, 'r'], ['Oldest due date', (r) => <span style={{ color: r.oldest_due && r.oldest_due < new Date().toISOString().slice(0, 10) ? 'var(--red)' : undefined }}>{d8(r.oldest_due)}</span>],
           ['Last', (r) => (r.last_followup ? <span className="muted">{r.last_followup.outcome.replace('_', ' ')}{r.last_followup.promise_date ? ` → ${d8(r.last_followup.promise_date)}` : ''}</span> : '—')],
-          ['', (r) => w ? <div className="row"><button className="btn sm ghost" onClick={() => setF({ customer_id: r.id, name: r.name, outcome: 'called', note: '' })}>Log call</button><button className="btn sm ok" onClick={() => setPay(r)}>Got payment</button></div> : null],
+          ['', (r) => w ? <div className="row"><button className="btn sm ghost" onClick={() => setF({ customer_id: r.id, name: r.name, outcome: 'called', note: '' })}>Log call</button><button className="btn sm ghost" onClick={() => setAdding(r)}>+ Udhari</button><button className="btn sm ok" onClick={() => setPay(r)}>Got payment</button></div> : null],
         ]} />
         <div className="card">
           <h3>Recent follow-ups</h3>
@@ -205,6 +263,8 @@ export function Recovery() {
         </Drawer>
       )}
       {pay && <PaymentForm direction="in" partyId={pay.id} amount={Number(pay.outstanding)} onClose={() => setPay(null)} onSaved={() => { setPay(null); list.reload(); log.reload(); }} />}
+      {adding && <AddDue customer={adding.id ? adding : undefined} onClose={() => setAdding(null)} onSaved={(r) => { setAdding(null); list.reload(); alert(`Saved. ${r.customer_name} now owes ${rs(r.outstanding)}`); }} />}
+      {view && <DuesList customer={view} onClose={() => setView(null)} onChanged={() => list.reload()} />}
     </>
   );
 }

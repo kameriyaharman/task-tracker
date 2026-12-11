@@ -193,7 +193,7 @@ export function GrnList() {
     <>
       <Topbar title="Goods received (GRN)" search={q} onSearch={setQ}
         action={can(meta, 'inventory', true) ? <div className="row" style={{ gap: 8 }}>
-          <button className="btn" onClick={() => setPicking(true)}><Icon name="plus" /> Receive against PO</button>
+          {!(meta?.modules_off ?? []).includes('purchase_orders') && <button className="btn" onClick={() => setPicking(true)}><Icon name="plus" /> Receive against PO</button>}
           <button className="btn ghost" onClick={() => setCreating(true)}>Receive without PO</button></div> : undefined} />
       {picking && <OpenPoPicker onClose={() => setPicking(false)} onPick={(id) => nav(`/erp/purchase/${id}?receive=1`)} />}
       <Tabs value={status} onChange={setStatus} tabs={[['', 'All'], ['pending_approval', 'Waiting approval'], ['approved', 'Approved'], ['rejected', 'Rejected']]} />

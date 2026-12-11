@@ -76,15 +76,18 @@ foreach (Db::all('SELECT id FROM companies') as $co) {
 }
 
 // 3d. Deliveries: remind the driver 1 hour before the time; tell the office if it is still not delivered 1 hour after the time.
+$deliveryOff = fn(int $cid) => in_array('delivery', App\Controllers\Erp\ReportController::modulesOff($cid), true);
 foreach (Db::all("SELECT d.*, u.name AS driver FROM deliveries d LEFT JOIN users u ON u.id = d.assigned_to
                    WHERE d.status IN ('pending','packed','dispatched') AND d.scheduled_at IS NOT NULL AND d.reminded_at IS NULL
                      AND d.assigned_to IS NOT NULL AND d.scheduled_at <= DATE_ADD(NOW(), INTERVAL 60 MINUTE) AND d.scheduled_at > DATE_SUB(NOW(), INTERVAL 60 MINUTE)") as $d) {
+    if ($deliveryOff((int) $d['company_id'])) continue;
     Notifier::notify((int) $d['company_id'], (int) $d['assigned_to'], 'delivery_reminder', '⏰ Delivery at ' . date('g:i A', strtotime($d['scheduled_at'])) . ' — ' . $d['customer_name'], (string) $d['address'], 'delivery', (int) $d['id']);
     Db::exec('UPDATE deliveries SET reminded_at = NOW() WHERE id = ?', [$d['id']]);
 }
 foreach (Db::all("SELECT d.*, u.name AS driver FROM deliveries d LEFT JOIN users u ON u.id = d.assigned_to
                    WHERE d.status IN ('pending','packed','dispatched') AND d.scheduled_at IS NOT NULL AND d.late_alerted_at IS NULL
                      AND d.scheduled_at < DATE_SUB(NOW(), INTERVAL 60 MINUTE)") as $d) {
+    if ($deliveryOff((int) $d['company_id'])) continue;
     $to = array_unique(array_merge(App\Services\Erp\Docs::deliveryOffice((int) $d['company_id']), [(int) $d['created_by']]));
     $late = 'Was due ' . App\Services\Erp\Docs::when($d['scheduled_at']) . ' · ' . ($d['driver'] ?: 'no driver chosen') . ' · ' . $d['status'];
     foreach ($to as $u) Notifier::notify((int) $d['company_id'], $u, 'delivery_late', '🔴 Delivery late: ' . $d['customer_name'] . ' (' . $d['delivery_no'] . ')', $late, 'delivery', (int) $d['id']);

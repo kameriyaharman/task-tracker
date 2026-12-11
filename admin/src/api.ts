@@ -36,9 +36,46 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-/** Link that downloads a CSV / file (token travels as query param because <a> can't send headers). */
-export const downloadUrl = (path: string, query: Record<string, unknown> = {}) => {
+/**
+ * Download a CSV / file with the login sent in the header (never in the URL), then save it.
+ * Use as onClick={() => download('/reports/export', { type, month })}.
+ */
+export async function download(path: string, query: Record<string, unknown> = {}, fallbackName = 'download') {
   const url = new URL(API_URL + path, window.location.origin);
-  Object.entries({ ...query, token: getToken() }).forEach(([k, v]) => v != null && url.searchParams.set(k, String(v)));
-  return url.toString();
+  Object.entries(query).forEach(([k, v]) => v != null && v !== '' && url.searchParams.set(k, String(v)));
+  const token = getToken();
+  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    alert(e.error || `Download failed (${res.status})`);
+    return;
+  }
+  const cd = res.headers.get('Content-Disposition') ?? '';
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)?.[1] ?? fallbackName;
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = decodeURIComponent(name);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+// ── File links for <img>/<audio>: a separate 12-hour key that can only open files (not the login token) ──
+let mediaKey: string | null = null;
+let mediaExp = 0;
+let mediaLoading: Promise<void> | null = null;
+const mediaListeners = new Set<() => void>();
+export async function loadMediaKey(force = false) {
+  if (!getToken()) return;
+  if (!force && mediaKey && Date.now() < mediaExp) return;
+  mediaLoading ??= api<{ key: string; expires_in: number }>('/me/media-key')
+    .then((r) => { mediaKey = r.key; mediaExp = Date.now() + (r.expires_in - 600) * 1000; mediaListeners.forEach((f) => f()); })
+    .catch(() => {}).finally(() => { mediaLoading = null; });
+  return mediaLoading;
+}
+export const onMediaKey = (f: () => void) => { mediaListeners.add(f); return () => { mediaListeners.delete(f); }; };
+/** URL to show / open an uploaded file */
+export const fileUrl = (id: number | string) => {
+  if (!mediaKey || Date.now() > mediaExp) void loadMediaKey();
+  return new URL(`${API_URL}/files/${id}${mediaKey ? `?k=${encodeURIComponent(mediaKey)}` : ''}`, window.location.origin).toString();
 };

@@ -94,8 +94,13 @@ final class AuthController extends Controller
             [self::companyId(), $login, self::normaliseMobile($login)]
         );
         if (!$u) throw HttpError::unauthorized('This mobile number / email is not registered. Ask the admin to add you in Employees.');
-        if (!$u['password_hash']) throw HttpError::unauthorized('No password is set for this user. Staff log in on the mobile app with OTP — or ask the admin to set a password.');
-        if (!password_verify($in['password'], $u['password_hash'])) throw HttpError::unauthorized('Wrong password. Please try again.');
+        if (!$u['password_hash']) throw HttpError::unauthorized('No password is set for this user. Staff log in on the Android app (keshavkunj.com/app) with mobile no. + PIN — or ask the admin to set a password for this page.');
+        if (!password_verify($in['password'], $u['password_hash'])) {
+            if (preg_match('/^\d{4}$/', (string) $in['password']) && !empty($u['pin_hash'])) {
+                throw HttpError::unauthorized('That looks like your app PIN. The PIN works only in the Android app (keshavkunj.com/app) — this page needs the admin password.');
+            }
+            throw HttpError::unauthorized('Wrong password. Please try again.');
+        }
         if (!Auth::isManager($u) && empty($u['erp_role_id'])) throw HttpError::forbidden('Admin panel is for the boss, managers and office staff with a showroom role');
         return $this->session($u);
     }

@@ -1,6 +1,6 @@
 import { DateInput } from '../dateinput';
 import { useState } from 'react';
-import { api } from '../api';
+import { api, fileUrl } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, Empty, ErrorBox, Field, Loading } from '../ui';
@@ -128,7 +128,7 @@ function PersonDrawer({ uid, month, onClose }: { uid: number; month: string; onC
           <h3>{day} — visits</h3>
           {(visits.data ?? []).map((v) => (
             <div key={v.id} className="list-item between">
-              <span>{v.photo_id && <img src={`/api/files/${v.photo_id}?token=${localStorage.getItem('wt_token')}`} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, verticalAlign: 'middle', marginRight: 8 }} />}
+              <span>{v.photo_id && <img src={fileUrl(v.photo_id)} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, verticalAlign: 'middle', marginRight: 8 }} />}
                 <b>{v.party_name}</b> <span className="muted">· {v.kind.replace('_', ' ')} · {v.person ?? ''} {v.phone ?? ''} · {v.outcome.replace('_', ' ')} · {v.visited_at.slice(11, 16)}</span></span>
               <span>{v.expected_amount ? rs(v.expected_amount) : ''} {v.lat && <a className="link" href={`https://maps.google.com/?q=${v.lat},${v.lng}`} target="_blank" rel="noreferrer">map</a>}</span>
             </div>

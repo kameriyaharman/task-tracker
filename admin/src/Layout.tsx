@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth';
 import { useApi } from './hooks';
 import { Avatar, Brand, Drawer, Icon } from './ui';
 import { ago } from './format';
-import { api } from './api';
+import { api, loadMediaKey, onMediaKey } from './api';
 import { useMeta } from './erp/common';
 
 type NavItem = [string, string, string, string?]; // path, label, icon, ERP module needed
@@ -14,6 +14,9 @@ export const erpNav: { group: string; items: NavItem[] }[] = [
   { group: 'MONEY', items: [['/erp/accounts', 'Accounts', 'wallet', 'accounts'], ['/erp/expenses', 'Expenses', 'receipt']] },
   { group: 'CONTROL', items: [['/erp/approvals', 'Approvals', 'check', 'boss_or_manager'], ['/erp/workflows', 'Workflows', 'flow', 'boss_or_manager'], ['/erp/access', 'Roles & approval rules', 'shield', 'boss_or_manager'], ['/erp/reports', 'Business reports', 'chart', 'reports'], ['/erp/tally', 'Tally sync', 'sync', 'tally'], ['/erp/business', 'Business profile & card', 'tag', 'boss_or_manager']] },
 ];
+/** Modules that can be switched off, and their pages */
+export const MODULE_PATHS: Record<string, string> = { sales: '/erp/sales', delivery: '/erp/deliveries', purchase_orders: '/erp/purchase', inventory: '/erp/stock' };
+
 const nav: { group: string; items: NavItem[] }[] = [
   { group: 'WORK', items: [['/', 'Dashboard', 'dashboard'], ['/tasks', 'Tasks', 'tasks'], ['/recurring', 'Recurring tasks', 'repeat'], ['/templates', 'Task rules & templates', 'tasks'], ['/knowledge', 'Knowledge base', 'goal'], ['/goals', 'Goals', 'goal'], ['/marketing', 'Marketing & field sales', 'pin'], ['/campaigns', 'Campaigns', 'megaphone']] },
   { group: 'PEOPLE', items: [['/employees', 'Employees', 'users'], ['/attendance', 'Attendance & timesheets', 'clock'], ['/leave', 'Leave', 'calendar'], ['/location', 'Live location', 'pin'], ['/performance', 'Performance & rewards', 'trophy']] },
@@ -25,8 +28,21 @@ export default function Layout() {
   const { meta } = useMeta();
   const allowed = (mod?: string) => !mod || (mod === 'tally' ? me?.role === 'owner' : mod === 'boss_or_manager' ? me?.role !== 'employee' : !!meta?.perms?.[mod]);
   // Office staff (employee + showroom role) only get the showroom sections; tasks & attendance are in their app
-  const groups = [...erpNav, ...(me?.role === 'employee' ? [] : nav)].map((g) => ({ ...g, items: g.items.filter(([, , , mod]) => allowed(mod)) })).filter((g) => g.items.length);
+  // modules the boss switched off (Business profile → Modules) are hidden everywhere
+  const off: string[] = meta?.modules_off ?? [];
+  const loc = useLocation();
+  const switchedOff = (path: string) => Object.entries(MODULE_PATHS).some(([m, p]) => off.includes(m) && (path === p || path.startsWith(p + '/')));
+  const groups = [...erpNav, ...(me?.role === 'employee' ? [] : nav)].map((g) => ({ ...g, items: g.items.filter(([path, , , mod]) => allowed(mod) && !switchedOff(path)) })).filter((g) => g.items.length);
   const [menu, setMenu] = useState(false);
+  // key for photo / voice-note links (files only) — loaded before pages render, refreshed every few hours
+  const [mediaReady, setMediaReady] = useState(false);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    loadMediaKey().finally(() => setMediaReady(true));
+    const off = onMediaKey(() => setTick((x) => x + 1));
+    const t = setInterval(() => void loadMediaKey(), 30 * 60e3);
+    return () => { off(); clearInterval(t); };
+  }, []);
   return (
     <div className="shell">
       <div className="mobile-bar"><b style={{ letterSpacing: '.08em' }}>KESHAV</b><button onClick={() => setMenu(!menu)} aria-label="Menu">{menu ? '×' : '☰'}</button></div>
@@ -48,7 +64,9 @@ export default function Layout() {
           <a href="#" onClick={(e) => { e.preventDefault(); logout(); }}><Icon name="logout" /> Logout</a>
         </nav>
       </aside>
-      <main className="main"><Outlet /></main>
+      <main className="main">{!mediaReady ? null : switchedOff(loc.pathname)
+        ? <div className="card" style={{ maxWidth: 560 }}><h3>This section is switched off</h3><p className="muted">The boss has switched this module off (Business profile &amp; card → Modules). Old records are kept; switch it on there to use it again.</p></div>
+        : <Outlet />}</main>
     </div>
   );
 }

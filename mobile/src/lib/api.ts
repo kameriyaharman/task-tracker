@@ -67,4 +67,19 @@ export function form(fields: Record<string, any>, files: Record<string, UploadFi
   return fd;
 }
 
-export const fileUrl = (id: number) => `${API_URL}/files/${id}?token=${encodeURIComponent(token ?? '')}`;
+// Links to photos / voice notes / documents use a separate 12-hour key that can only open files — never the login token.
+let mediaKey: string | null = null;
+let mediaExp = 0;
+let mediaLoading: Promise<void> | null = null;
+export async function loadMediaKey(force = false) {
+  if (!token) return;
+  if (!force && mediaKey && Date.now() < mediaExp) return;
+  mediaLoading ??= api<{ key: string; expires_in: number }>('/me/media-key')
+    .then((r) => { mediaKey = r.key; mediaExp = Date.now() + (r.expires_in - 600) * 1000; })
+    .catch(() => {}).finally(() => { mediaLoading = null; });
+  return mediaLoading;
+}
+export const fileUrl = (id: number) => {
+  if (!mediaKey || Date.now() > mediaExp) void loadMediaKey();
+  return `${API_URL}/files/${id}${mediaKey ? `?k=${encodeURIComponent(mediaKey)}` : ''}`;
+};

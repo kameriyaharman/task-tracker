@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { downloadUrl } from '../api';
+import { download } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { thisMonth } from '../format';
@@ -36,9 +36,9 @@ export default function Reports() {
             <div className="card">
               <h3>Export</h3>
               {[['tasks', 'Task report'], ['performance', 'Team performance'], ['leave', 'Leave report'], ['timesheet', 'Timesheets']].map(([t, l]) => (
-                <a key={t} className="list-item between" href={downloadUrl('/reports/export', { type: t, month })}><span>{l}</span><span className="link"><Icon name="download" size={13} /> Excel (CSV)</span></a>
+                <a key={t} className="list-item between" href="#" onClick={(e) => { e.preventDefault(); void download('/reports/export', { type: t, month }, `${t}-${month}.csv`); }}><span>{l}</span><span className="link"><Icon name="download" size={13} /> Excel (CSV)</span></a>
               ))}
-              <a className="list-item between" href={downloadUrl('/attendance/export', { month })}><span>Attendance register</span><span className="link"><Icon name="download" size={13} /> Excel (CSV)</span></a>
+              <a className="list-item between" href="#" onClick={(e) => { e.preventDefault(); void download('/attendance/export', { month }, `attendance-${month}.csv`); }}><span>Attendance register</span><span className="link"><Icon name="download" size={13} /> Excel (CSV)</span></a>
               <button className="btn ghost sm" style={{ marginTop: 12 }} onClick={() => window.print()}>Print / save as PDF</button>
               <p className="muted">Marketing: {d.campaigns.live} campaigns live · reach {Number(d.campaigns.reach).toLocaleString('en-IN')} · {d.campaigns.leads} leads</p>
             </div>

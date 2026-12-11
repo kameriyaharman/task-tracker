@@ -7,7 +7,7 @@ import { Empty, ErrorBox, Icon, Loading, Person, Pri, TaskStatus } from '../ui';
 import TaskForm from './TaskForm';
 import TaskDetail, { escWhen } from './TaskDetail';
 
-const filters: [string, string][] = [['all', 'All'], ['overdue', 'Overdue'], ['escalated', 'Escalated'], ['today', 'Today'], ['upcoming', 'Upcoming'], ['recurring', 'Recurring'], ['approval', 'Waiting approval'], ['done', 'Done']];
+const filters: [string, string][] = [['all', 'All'], ['overdue', 'Overdue (not escalated)'], ['escalated', 'Escalated'], ['today', 'Today'], ['upcoming', 'Upcoming'], ['recurring', 'Recurring'], ['approval', 'Waiting approval'], ['done', 'Done']];
 
 export default function Tasks() {
   const [params, setParams] = useSearchParams();
@@ -45,7 +45,7 @@ export default function Tasks() {
       </div>
       <div className="chips">
         {filters.map(([k, l]) => (
-          <span key={k} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{data?.counts?.[k] !== undefined && <b>{data.counts[k]}</b>}</span>
+          <button type="button" key={k} aria-pressed={filter === k} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{data?.counts?.[k] !== undefined && <b>{data.counts[k]}</b>}</button>
         ))}
         <select className="input" style={{ width: 170 }} value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">All departments</option>

@@ -7,6 +7,7 @@ import { useAuth } from '../../../lib/auth';
 import { Button, Card, Chips, DateField, ErrorText, Input, Loading, Row, Screen, T } from '../../../components/ui';
 import { dateOf, sqlDate } from '../../../lib/format';
 import { canErp, d8, rs } from '../../../lib/erp';
+import { C } from '../../../lib/theme';
 
 const OUT: [string, string][] = [['called', 'Called'], ['promise', 'Will pay'], ['no_response', 'No answer'], ['dispute', 'Dispute']];
 
@@ -43,6 +44,7 @@ export default function CustomerRecovery() {
             onPress={() => Linking.openURL(`https://wa.me/91${c.mobile}?text=${encodeURIComponent(`Namaste ${c.name}, ${me?.company_name ?? ''} ka ${rs(st.data.closing)} baaki hai. Kripya payment kar dijiye. Dhanyavaad.`)}`)} />}
         </Row>
       </Card>
+      <Button small variant="ghost" title="＋ Add udhari for this customer" style={{ marginTop: 10 }} onPress={() => router.push({ pathname: '/erp/add-due', params: { customer_id: String(id), name: c.name } })} />
       <View style={{ marginTop: 12 }}><Chips items={[['followup', 'Log follow-up'], ['payment', 'Got payment']]} value={tab} onChange={setTab} /></View>
       <Card style={{ marginTop: 10 }}>
         {tab === 'followup' ? (
@@ -71,6 +73,13 @@ export default function CustomerRecovery() {
           </>
         ) : <T muted>You can't record payments.</T>}
       </Card>
+      <T b style={{ marginTop: 16, marginBottom: 6 }}>Statement</T>
+      {(st.data.rows ?? []).slice(-12).reverse().map((r: any, i: number) => (
+        <Row key={i} style={{ paddingVertical: 4, borderBottomWidth: 1, borderColor: '#F0E6D6' }}>
+          <T size={12} style={{ width: 74 }}>{d8(r.dt)}</T><T size={12} style={{ flex: 1 }}>{r.kind}</T>
+          <T size={12} b color={Number(r.debit) ? C.red : C.green}>{Number(r.debit) ? `+${rs(r.debit)}` : `−${rs(r.credit)}`}</T>
+        </Row>
+      ))}
       <T b style={{ marginTop: 16, marginBottom: 6 }}>History</T>
       {(log.data ?? []).slice(0, 15).map((x) => (
         <Card key={x.id} style={{ marginBottom: 6 }}>

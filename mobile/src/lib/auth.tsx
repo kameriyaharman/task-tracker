@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { getLocales } from 'expo-localization';
-import { api, loadToken, saveToken, setUnauthorizedHandler } from './api';
+import { api, loadToken, saveToken, setUnauthorizedHandler, loadMediaKey } from './api';
 import { translate, type TKey } from './i18n';
 import { registerPush } from './push';
 import { diag } from './diag';
@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setMe(u);
           if (!saved && u.language) setLangState(u.language);
           registerPush().catch(() => {});
+          loadMediaKey().catch(() => {});
         } catch {
           /* offline or expired: stay on login */
         }
@@ -78,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await saveToken(token);
       setMe(u);
       registerPush().catch(() => {});
+      loadMediaKey().catch(() => {});
     },
     signOut,
     refresh: async () => setMe(await api<Me>('/me')),

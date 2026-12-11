@@ -8,9 +8,19 @@ final class Auth
     public static function authenticate(Request $req): array
     {
         $token = $req->bearer();
-        if (!$token) throw HttpError::unauthorized('Login required');
-        $payload = Jwt::decode($token);
-        if (!$payload) throw HttpError::unauthorized('Session expired, please login again');
+        if ($token) {
+            $payload = Jwt::decode($token);
+            if (!$payload) throw HttpError::unauthorized('Session expired, please login again');
+            if (($payload['scope'] ?? '') === 'media') throw HttpError::unauthorized('Login required');
+        } elseif ($key = $req->mediaKey()) {
+            // A media key only opens files (photos, voice notes, documents) with GET — nothing else.
+            $payload = Jwt::decode($key);
+            if (!$payload || ($payload['scope'] ?? '') !== 'media' || $req->method !== 'GET' || !preg_match('#^/files/\d+$#', $req->path)) {
+                throw HttpError::unauthorized('Link expired — open the page again');
+            }
+        } else {
+            throw HttpError::unauthorized('Login required');
+        }
 
         $user = Db::one(
             'SELECT u.*, c.name AS company_name, c.code AS company_code, d.name AS department_name
@@ -33,6 +43,12 @@ final class Auth
     public static function isManager(array $user): bool
     {
         return in_array($user['role'], ['manager', 'owner'], true);
+    }
+
+    /** Short-lived key that can only open files (used in image / audio links instead of the login token). */
+    public static function mediaKey(array $user): string
+    {
+        return Jwt::encode(['sub' => (int) $user['id'], 'cid' => (int) $user['company_id'], 'scope' => 'media'], 12 * 3600);
     }
 
     public static function issue(array $user): string

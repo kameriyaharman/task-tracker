@@ -12,11 +12,12 @@ export default function ErpHome() {
   const perms = me?.erp_perms ?? {};
   const meta = useApi<any>('/erp/meta');
   const dash = useApi<any>(isManager || canErp(perms, 'reports') ? '/erp/dashboard' : null);
+  const off: string[] = meta.data?.modules_off ?? [];
   const tiles: [string, string, string, boolean][] = [
     ['✅', 'Approvals', '/erp/approvals', isManager],
-    ['🚚', 'My deliveries', '/erp/deliveries', true],
+    ['🚚', 'My deliveries', '/erp/deliveries', !off.includes('delivery')],
     ['📞', 'Udhari recovery', '/erp/recovery', canErp(perms, 'recovery')],
-    ['📦', 'Stock check', '/erp/stock', canErp(perms, 'inventory') || canErp(perms, 'sales')],
+    ['📦', 'Stock check', '/erp/stock', !off.includes('inventory') && (canErp(perms, 'inventory') || canErp(perms, 'sales'))],
     ['🏗️', 'Receive goods (GRN)', '/erp/receive', canErp(perms, 'inventory', true)],
     ['🧾', 'Add expense', '/erp/expense', true],
   ];
@@ -26,7 +27,7 @@ export default function ErpHome() {
       {dash.data && (
         <Card style={{ marginBottom: 14 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-            {[['Sales today', rs(dash.data.sales_today)], ['Collected today', rs(dash.data.collection_today)], ['Udhari', rs(dash.data.receivable)], ['To deliver', String(dash.data.pending_deliveries)]].map(([l, v]) => (
+            {([['Sales today', rs(dash.data.sales_today), 'sales'], ['Collected today', rs(dash.data.collection_today), ''], ['Udhari', rs(dash.data.receivable), ''], ['To deliver', String(dash.data.pending_deliveries), 'delivery']] as [string, string, string][]).filter(([, , m]) => !m || !off.includes(m)).map(([l, v]) => (
               <View key={l} style={{ width: '45%' }}><T muted size={12}>{l}</T><T b size={18}>{v}</T></View>
             ))}
           </View>
@@ -41,7 +42,7 @@ export default function ErpHome() {
           </Pressable>
         ))}
       </View>
-      <T muted size={12} style={{ marginTop: 16 }}>Billing, purchase orders, reports and settings are in the admin panel on computer.</T>
+      <T muted size={12} style={{ marginTop: 16 }}>Reports and settings are in the admin panel on computer.</T>
     </Screen>
   );
 }

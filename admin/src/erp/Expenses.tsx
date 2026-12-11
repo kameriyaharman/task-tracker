@@ -1,6 +1,6 @@
 import { DateInput } from '../dateinput';
 import { useState } from 'react';
-import { api } from '../api';
+import { api, fileUrl } from '../api';
 import { useAuth } from '../auth';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
@@ -9,7 +9,6 @@ import { useRecorder, VoiceNote } from '../voice';
 import { ApprovalTrail, DataTable, History, Kpi, Select, St, Tabs, d8, rs, useAction, useMeta } from './common';
 
 const STATUS: Record<string, string> = { pending_verification: 'With accounts', pending_approval: 'With boss', approved: 'Approved', rejected: 'Rejected' };
-const fileUrl = (id: number) => `/api/files/${id}?token=${localStorage.getItem('wt_token')}`;
 
 /** Expenses like Zoho Expense: bills & mileage → accounts verify → boss approve; advances, trips, vehicles. */
 export function Expenses() {

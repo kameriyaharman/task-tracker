@@ -32,12 +32,67 @@ final class RecoveryController extends Base
             $bal = Ledger::customerOutstanding($this->cid, (int) $c['id']);
             if ($bal < 0.5) continue;
             $c['outstanding'] = $bal;
-            $c['oldest_due'] = Db::value("SELECT MIN(due_date) FROM sales_docs WHERE customer_id = ? AND doc_type = 'invoice' AND status = 'final' AND paid_amount < total", [$c['id']]);
+            $c['oldest_due'] = Db::value("SELECT MIN(d) FROM (SELECT MIN(due_date) AS d FROM sales_docs WHERE customer_id = ? AND doc_type = 'invoice' AND status = 'final' AND paid_amount < total
+                                           UNION ALL SELECT MIN(COALESCE(pay_by, due_on)) FROM customer_dues WHERE customer_id = ? AND status = 'active') x", [$c['id'], $c['id']]);
             $c['last_followup'] = Db::one('SELECT outcome, promise_date, promise_amount, note, created_at FROM recovery_followups WHERE customer_id = ? ORDER BY id DESC LIMIT 1', [$c['id']]);
             $out[] = $c;
         }
         usort($out, fn($a, $b) => strcmp((string) $a['oldest_due'], (string) $b['oldest_due']) ?: $b['outstanding'] <=> $a['outstanding']);
         return $out;
+    }
+
+    /** GET /erp/recovery/dues?customer_id= — udhari added by hand */
+    public function dues(): array
+    {
+        $this->need('recovery');
+        $where = ["d.company_id = ?", "d.status = 'active'"]; $p = [$this->cid];
+        if ($c = $this->q('customer_id')) { $where[] = 'd.customer_id = ?'; $p[] = (int) $c; }
+        return Db::all('SELECT d.*, c.name AS customer_name, c.mobile, u.name AS by_name FROM customer_dues d JOIN customers c ON c.id = d.customer_id
+                          LEFT JOIN users u ON u.id = d.created_by WHERE ' . implode(' AND ', $where) . ' ORDER BY d.due_on DESC, d.id DESC LIMIT 500', $p);
+    }
+
+    /**
+     * POST /erp/recovery/dues {customer_id | customer_name + customer_mobile, amount, due_on?, pay_by?, ref_no?, note?}
+     * Add udhari without a bill (billing is done outside the app). New customers are created on the spot.
+     */
+    public function addDue(): array
+    {
+        $this->need('recovery', true);
+        $amount = round((float) $this->req->input('amount'), 2);
+        if ($amount <= 0) throw HttpError::badRequest('Missing fields: amount — how much is due?');
+        $cid = $this->req->int('customer_id');
+        if ($cid) {
+            if (!Db::value('SELECT 1 FROM customers WHERE id = ? AND company_id = ?', [$cid, $this->cid])) throw HttpError::badRequest('Unknown customer');
+        } else {
+            $name = trim((string) $this->req->input('customer_name'));
+            $mobile = preg_replace('/\D/', '', (string) $this->req->input('customer_mobile'));
+            if ($name === '') throw HttpError::badRequest('Missing fields: customer_id — choose the customer or type a new name');
+            $cid = $mobile ? (int) Db::value('SELECT id FROM customers WHERE company_id = ? AND mobile = ?', [$this->cid, $mobile]) : 0;
+            if (!$cid) $cid = Db::insert('customers', ['company_id' => $this->cid, 'name' => mb_substr($name, 0, 150), 'mobile' => $mobile ?: null, 'type' => 'retail']);
+        }
+        $dueOn = $this->req->input('due_on') ?: date('Y-m-d');
+        if (strtotime($dueOn) > time() + 86400) throw HttpError::badRequest('Missing fields: due_on — date cannot be in the future');
+        $payBy = $this->req->input('pay_by') ?: null;
+        $id = Db::insert('customer_dues', ['company_id' => $this->cid, 'customer_id' => $cid, 'amount' => $amount, 'due_on' => date('Y-m-d', strtotime($dueOn)),
+            'pay_by' => $payBy ? date('Y-m-d', strtotime($payBy)) : null, 'ref_no' => mb_substr(trim((string) $this->req->input('ref_no')), 0, 60) ?: null,
+            'note' => mb_substr(trim((string) $this->req->input('note')), 0, 400) ?: null, 'created_by' => $this->uid()]);
+        if ($assign = $this->req->int('recovery_user_id')) Db::exec('UPDATE customers SET recovery_user_id = ? WHERE id = ? AND company_id = ?', [$assign, $cid, $this->cid]);
+        \App\Services\Erp\Audit::log($this->cid, $this->uid(), 'customer_due', $id, 'created', ['amount' => $amount, 'customer_id' => $cid]);
+        $row = Db::one('SELECT d.*, c.name AS customer_name FROM customer_dues d JOIN customers c ON c.id = d.customer_id WHERE d.id = ?', [$id]);
+        $row['outstanding'] = Ledger::customerOutstanding($this->cid, $cid);
+        return $row;
+    }
+
+    /** DELETE /erp/recovery/dues/{id} — cancel a wrong entry (boss / manager / accounts) */
+    public function cancelDue(): array
+    {
+        $this->need('recovery', true);
+        if ($this->user['role'] === 'employee' && !\App\Services\Erp\Perm::can($this->user, 'accounts', true)) throw HttpError::forbidden('Only the boss, a manager or accounts can cancel an udhari entry');
+        $d = Db::one("SELECT * FROM customer_dues WHERE id = ? AND company_id = ? AND status = 'active'", [$this->param('id'), $this->cid]);
+        if (!$d) throw HttpError::notFound();
+        Db::exec("UPDATE customer_dues SET status = 'cancelled', cancelled_by = ? WHERE id = ?", [$this->uid(), $d['id']]);
+        \App\Services\Erp\Audit::log($this->cid, $this->uid(), 'customer_due', (int) $d['id'], 'cancelled', ['amount' => $d['amount']]);
+        return ['ok' => true];
     }
 
     /** POST /erp/recovery {customer_id, outcome, promise_date?, promise_amount?, note, assigned_to?} */

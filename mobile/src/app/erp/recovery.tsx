@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { useApi } from '../../lib/hooks';
-import { Card, Empty, Input, Loading, Row, Screen, T } from '../../components/ui';
+import { Button, Card, Empty, Input, Loading, Row, Screen, T } from '../../components/ui';
 import { C } from '../../lib/theme';
 import { d8, rs } from '../../lib/erp';
 
@@ -13,6 +13,7 @@ export default function RecoveryList() {
   const total = rows.reduce((s, c) => s + Number(c.outstanding), 0);
   return (
     <Screen back title="Udhari recovery" refreshing={loading} onRefresh={reload}>
+      <Button title="＋ Add udhari" onPress={() => router.push('/erp/add-due')} style={{ marginBottom: 10 }} />
       <Input placeholder="Search customer" value={q} onChangeText={setQ} />
       <T muted style={{ marginVertical: 8 }}>{rows.length} customers · total {rs(total)}</T>
       {!data ? <Loading /> : rows.length ? rows.map((c) => {

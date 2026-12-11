@@ -248,6 +248,21 @@ Db::pdo()->exec("CREATE TABLE IF NOT EXISTS task_penalties (
 // v11 — delivery reminders: driver reminded before the time, office alerted when it is late
 if (!$col('deliveries', 'reminded_at')) Db::pdo()->exec('ALTER TABLE deliveries ADD COLUMN reminded_at DATETIME NULL, ADD COLUMN late_alerted_at DATETIME NULL');
 
+// v12 — udhari without a bill: dues added by hand (customer, amount, pay-by date)
+Db::pdo()->exec("CREATE TABLE IF NOT EXISTS customer_dues (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id INT UNSIGNED NOT NULL, customer_id INT UNSIGNED NOT NULL,
+  amount DECIMAL(14,2) NOT NULL, due_on DATE NOT NULL, pay_by DATE NULL, ref_no VARCHAR(60) NULL, note VARCHAR(400) NULL,
+  status ENUM('active','cancelled') NOT NULL DEFAULT 'active', created_by INT UNSIGNED NULL, cancelled_by INT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY (company_id, customer_id, status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+// v12 — revised scope (Dec 2026): Sales & bills, Deliveries, Purchase orders and Stock are switched off (data kept; boss can switch back on in Business profile → Modules)
+foreach (Db::all('SELECT id, erp_settings FROM companies') as $co) {
+    $s = json_decode((string) $co['erp_settings'], true) ?: [];
+    if (!isset($s['modules_off'])) {
+        $s['modules_off'] = ['sales', 'delivery', 'purchase_orders', 'inventory'];
+        Db::exec('UPDATE companies SET erp_settings = ? WHERE id = ?', [json_encode($s), $co['id']]);
+    }
+}
+
 // one-time (1 Dec 2026): the admin (boss) login moves from 9871117785 to the owner's own number 9958753242 — password unchanged.
 // 9958753242 was already a separate staff entry: its open tasks move to the admin and that entry is switched off (kept as x9958753242, not deleted).
 $own = Db::one("SELECT id, company_id FROM users WHERE mobile = '9871117785' AND role = 'owner'");

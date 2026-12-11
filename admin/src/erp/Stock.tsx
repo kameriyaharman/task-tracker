@@ -43,14 +43,14 @@ export default function Stock() {
       </div>
       {view === 'ledger' && <p className="muted" style={{ marginTop: 0 }}>Every change in stock with the document behind it. <b>Stock correction</b> = someone changed the count by hand (Stock → click an item → Correct stock), with the reason and their name.</p>}
       {view === 'ledger' ? (
-        <DataTable rows={ledger.data} cols={[
+        <DataTable rows={ledger.data} empty={q ? 'No entries match your search.' : undefined} cols={[
           ['When', (r) => dt(r.created_at)], ['Item', (r) => r.product_name], ['Godown', (r) => r.warehouse_name],
           ['Type', (r) => <>{MOVE[r.ref_type] ?? r.ref_type}{r.ref_no ? <div className="muted">{r.ref_no}</div> : null}</>], ['Note / reason', (r) => r.note ?? ''],
           ['Qty', (r) => <b style={{ color: Number(r.qty) < 0 ? 'var(--red)' : 'var(--green)' }}>{Number(r.qty) > 0 ? '+' : ''}{qty(r.qty)} {r.unit}</b>, 'r'], ['By', (r) => r.user_name ?? '—'],
         ]} />
       ) : (
         <>
-          <DataTable rows={list.data} onRow={can(meta, 'inventory', true) && meta?.role !== 'employee' ? setAdjust : undefined} cols={[
+          <DataTable rows={list.data} empty={q ? 'No items match your search.' : undefined} onRow={can(meta, 'inventory', true) && meta?.role !== 'employee' ? setAdjust : undefined} cols={[
             ['Item', (r) => <>{r.name}<div className="muted">{[r.sku, r.category_name, r.rack && `Rack ${r.rack}`].filter(Boolean).join(' · ')}</div></>],
             ['In stock', (r) => <b style={r.low ? { color: 'var(--red)' } : undefined}>{qty(r.qty)} {r.unit}{r.alt_unit && Number(r.alt_factor) > 0 ? <div className="muted" style={{ fontWeight: 400 }}>= {qty(Number(r.qty) / Number(r.alt_factor))} {r.alt_unit}</div> : null}</b>, 'r'],
             ['To deliver', (r) => (Number(r.pending_delivery) ? qty(r.pending_delivery) : '—'), 'r'],

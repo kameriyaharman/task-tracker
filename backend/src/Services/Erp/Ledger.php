@@ -17,7 +17,8 @@ final class Ledger
         $inv = (float) Db::value("SELECT COALESCE(SUM(total),0) FROM sales_docs WHERE company_id = ? AND customer_id = ? AND doc_type = 'invoice' AND status = 'final'", [$cid, $customerId]);
         $paid = (float) Db::value("SELECT COALESCE(SUM(amount),0) FROM payments WHERE company_id = ? AND party_type = 'customer' AND party_id = ? AND direction = 'in' AND status = 'approved'", [$cid, $customerId]);
         $ret = (float) Db::value("SELECT COALESCE(SUM(total),0) FROM returns_docs WHERE company_id = ? AND type = 'sales' AND party_id = ? AND status = 'approved'", [$cid, $customerId]);
-        return round((float) $c['opening_balance'] + $inv - $paid - $ret, 2);
+        $dues = (float) Db::value("SELECT COALESCE(SUM(amount),0) FROM customer_dues WHERE company_id = ? AND customer_id = ? AND status = 'active'", [$cid, $customerId]);
+        return round((float) $c['opening_balance'] + $inv + $dues - $paid - $ret, 2);
     }
 
     public static function vendorOutstanding(int $cid, int $vendorId): float

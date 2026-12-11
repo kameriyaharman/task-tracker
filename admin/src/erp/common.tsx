@@ -1,6 +1,6 @@
 import { dmy, dmyt } from '../format';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api } from '../api';
+import { api, fileUrl } from '../api';
 import { useRecorder, VoiceNote } from '../voice';
 import { useApi } from '../hooks';
 import { Badge, Drawer, Empty, ErrorBox, Field, Icon } from '../ui';
@@ -11,7 +11,7 @@ export type Meta = {
   categories: { id: number; name: string }[]; brands: { id: number; name: string }[];
   erp_roles: { id: number; name: string }[];
   users: { id: number; name: string; role: string; erp_role_id: number | null; erp_role: string | null }[];
-  pending_approvals: number; doc_labels: Record<string, string>;
+  pending_approvals: number; doc_labels: Record<string, string>; modules_off?: string[];
 };
 
 const MetaCtx = createContext<{ meta: Meta | null; reload: () => void }>({ meta: null, reload: () => {} });
@@ -52,7 +52,7 @@ export function St({ s }: { s: string }) {
 export function Tabs({ tabs, value, onChange }: { tabs: [string, ReactNode][]; value: string; onChange: (v: string) => void }) {
   return (
     <div className="chips">
-      {tabs.map(([k, l]) => <span key={k} className={`chip ${value === k ? 'on' : ''}`} onClick={() => onChange(k)}>{l}</span>)}
+      {tabs.map(([k, l]) => <button type="button" key={k} aria-pressed={value === k} className={`chip ${value === k ? 'on' : ''}`} onClick={() => onChange(k)}>{l}</button>)}
     </div>
   );
 }
@@ -266,7 +266,7 @@ export function ApprovalTrail({ rows }: { rows?: any[] }) {
       {rows.map((a) => (
         <div key={a.id} className="list-item between">
           <span>Level {a.level} · {a.approver_role === 'owner' ? 'Boss' : 'Manager'}{a.remarks ? <span className="muted"> · {a.remarks}</span> : null}
-            {a.voice_id ? <audio controls preload="none" style={{ height: 30, verticalAlign: 'middle', marginLeft: 6 }} src={`/api/files/${a.voice_id}?token=${localStorage.getItem('wt_token')}`} /> : null}</span>
+            {a.voice_id ? <audio controls preload="none" style={{ height: 30, verticalAlign: 'middle', marginLeft: 6 }} src={fileUrl(a.voice_id)} /> : null}</span>
           <span><St s={a.status} /> {a.acted_by_name && <span className="muted">{a.acted_by_name} · {dt(a.acted_at)}</span>}</span>
         </div>
       ))}
@@ -291,10 +291,9 @@ export function History({ rows }: { rows?: any[] }) {
 
 export function Files({ files }: { files?: any[] }) {
   if (!files?.length) return null;
-  const token = localStorage.getItem('wt_token');
   return (
     <div className="row" style={{ flexWrap: 'wrap', marginTop: 10 }}>
-      {files.map((f) => <a key={f.id} className="chip" target="_blank" rel="noreferrer" href={`/api/files/${f.id}?token=${token}`}><Icon name="clip" size={12} /> {f.file_name}</a>)}
+      {files.map((f) => <a key={f.id} className="chip" target="_blank" rel="noreferrer" href={fileUrl(f.id)}><Icon name="clip" size={12} /> {f.file_name}</a>)}
     </div>
   );
 }
