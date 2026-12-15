@@ -5,7 +5,7 @@ import { api, fileUrl } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
-import { DataTable, GstinInput, History, NoAccess, Select, Tabs, can, qty, rs, useAction, useMeta } from './common';
+import { DataTable, GstinInput, History, NoAccess, Select, Tabs, can, isOff, qty, rs, useAction, useMeta } from './common';
 
 const TABS: [string, string][] = [['products', 'Products'], ['customers', 'Customers'], ['vendors', 'Vendors'], ['setup', 'Godowns, categories & units']];
 
@@ -35,9 +35,9 @@ export default function Masters() {
           ['Product', (r) => <><b style={{ fontWeight: 500, opacity: +r.is_active ? 1 : 0.5 }}>{r.name}</b><div className="muted">{[r.sku, r.barcode, r.category_name, r.brand_name].filter(Boolean).join(' · ')}</div></>],
           ['Unit', (r) => r.unit + (r.alt_unit ? ` (1 ${r.alt_unit} = ${qty(r.alt_factor)} ${r.unit})` : '')],
           ['HSN / GST', (r) => `${r.hsn ?? '—'} · ${qty(r.gst_rate)}%`],
-          ['Purchase', (r) => rs(r.purchase_price, 2), 'r'], ['Retail', (r) => rs(r.retail_price, 2), 'r'],
-          ['Wholesale', (r) => rs(r.wholesale_price, 2), 'r'], ['Contractor', (r) => rs(r.contractor_price, 2), 'r'],
-          ['Stock', (r) => <span style={Number(r.min_stock) > 0 && Number(r.stock) <= Number(r.min_stock) ? { color: 'var(--red)', fontWeight: 600 } : undefined}>{qty(r.stock)}</span>, 'r'],
+          ['Purchase', (r) => rs(r.purchase_price, 2), 'r'], [isOff(meta, 'sales') ? 'Selling' : 'Retail', (r) => rs(r.retail_price, 2), 'r'],
+          ...(isOff(meta, 'sales') ? [] : [['Wholesale', (r: any) => rs(r.wholesale_price, 2), 'r'], ['Contractor', (r: any) => rs(r.contractor_price, 2), 'r']] as [string, (r: any) => any, 'r'][]),
+          ...(isOff(meta, 'inventory') ? [] : [['Stock', (r: any) => <span style={Number(r.min_stock) > 0 && Number(r.stock) <= Number(r.min_stock) ? { color: 'var(--red)', fontWeight: 600 } : undefined}>{qty(r.stock)}</span>, 'r']] as [string, (r: any) => any, 'r'][]),
         ]} />
       )}
       {(tab === 'customers' || tab === 'vendors') && (
@@ -48,7 +48,7 @@ export default function Masters() {
           ['Name', (r) => <><b style={{ fontWeight: 500, opacity: +r.is_active ? 1 : 0.5 }}>{r.business_name || r.name}</b><div className="muted">{[r.business_name ? r.name : null, r.contact_person, r.city, r.gstin].filter(Boolean).join(' · ')}</div></>],
           ['Mobile', (r) => r.mobile ?? '—'],
           ['Rating', (r) => <Rating r={r.rating} />],
-          ...(tab === 'customers' ? [['Type', (r: any) => r.type] as [string, (r: any) => any], ['Sales person', (r: any) => r.sales_user_name ?? '—'] as [string, (r: any) => any], ['Credit limit', (r: any) => rs(r.credit_limit), 'r'] as [string, (r: any) => any, 'r']] : []),
+          ...(tab === 'customers' ? [['Type', (r: any) => r.type] as [string, (r: any) => any], ...(isOff(meta, 'sales') ? [] : [['Sales person', (r: any) => r.sales_user_name ?? '—'] as [string, (r: any) => any], ['Credit limit', (r: any) => rs(r.credit_limit), 'r'] as [string, (r: any) => any, 'r']])] : []),
           ['Credit days', (r) => r.credit_days, 'r'],
           [tab === 'customers' ? 'They owe' : 'We owe', (r) => <b style={{ color: Number(r.outstanding) > 0 ? 'var(--red)' : undefined }}>{rs(r.outstanding)}</b>, 'r'],
         ]} />
@@ -87,6 +87,7 @@ function QuickAdd({ entity, value, onChange, options, onAdded }: { entity: strin
 
 function ProductForm({ p, onClose, onSaved, readOnly }: { p: any; onClose: () => void; onSaved: () => void; readOnly: boolean }) {
   const { meta, reload: reloadMeta } = useMeta();
+  const salesOff = isOff(meta, 'sales'), invOff = isOff(meta, 'inventory');
   const full = useApi<any>(p.id ? `/erp/masters/products/${p.id}` : null);
   const [f, setF] = useState<any>({ unit: 'Piece', gst_rate: 18, is_active: 1, purchase_price: 0, retail_price: 0, wholesale_price: 0, contractor_price: 0, min_stock: 0, ...p });
   const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }));
@@ -108,23 +109,23 @@ function ProductForm({ p, onClose, onSaved, readOnly }: { p: any; onClose: () =>
           <Field label="SKU / code"><input value={f.sku ?? ''} onChange={(e) => set('sku', e.target.value)} /></Field>
           <Field label="Barcode"><input value={f.barcode ?? ''} onChange={(e) => set('barcode', e.target.value)} placeholder="Scan here" /></Field>
           <Field label="Unit"><select value={f.unit} onChange={(e) => set('unit', e.target.value)}>{(meta?.units ?? []).map((u) => <option key={u}>{u}</option>)}</select></Field>
-          <Field label="Rack / location"><input value={f.rack ?? ''} onChange={(e) => set('rack', e.target.value)} /></Field>
+          {!invOff && <Field label="Rack / location"><input value={f.rack ?? ''} onChange={(e) => set('rack', e.target.value)} /></Field>}
           <Field label="Bigger unit (optional)"><select value={f.alt_unit ?? ''} onChange={(e) => set('alt_unit', e.target.value)}><option value="">—</option>{(meta?.units ?? []).map((u) => <option key={u}>{u}</option>)}</select></Field>
           <Field label={`1 ${f.alt_unit || 'bigger unit'} = how many ${f.unit}`}><input type="number" value={f.alt_factor ?? ''} onChange={(e) => set('alt_factor', e.target.value)} /></Field>
           <Field label="HSN code"><input value={f.hsn ?? ''} onChange={(e) => set('hsn', e.target.value)} /></Field>
           <Field label="GST %"><select value={f.gst_rate} onChange={(e) => set('gst_rate', e.target.value)}>{[0, 5, 12, 18, 28].map((g) => <option key={g} value={g}>{g}%</option>)}</select></Field>
           <Field label="Purchase price (excl. GST)"><input type="number" value={f.purchase_price} onChange={(e) => set('purchase_price', e.target.value)} /></Field>
-          <Field label="Retail price"><input type="number" value={f.retail_price} onChange={(e) => set('retail_price', e.target.value)} /></Field>
-          <Field label="Wholesale price"><input type="number" value={f.wholesale_price} onChange={(e) => set('wholesale_price', e.target.value)} /></Field>
-          <Field label="Contractor price"><input type="number" value={f.contractor_price} onChange={(e) => set('contractor_price', e.target.value)} /></Field>
-          <Field label="Low-stock alert at"><input type="number" value={f.min_stock} onChange={(e) => set('min_stock', e.target.value)} /></Field>
-          {!p.id && <Field label="Opening stock"><input type="number" value={f.opening_stock ?? ''} onChange={(e) => set('opening_stock', e.target.value)} /></Field>}
-          {!p.id && <Field label="Opening stock in"><Select value={f.warehouse_id} onChange={(v) => set('warehouse_id', v)} options={meta?.warehouses ?? []} placeholder="Showroom" /></Field>}
+          <Field label={salesOff ? 'Selling price' : 'Retail price'}><input type="number" value={f.retail_price} onChange={(e) => set('retail_price', e.target.value)} /></Field>
+          {!salesOff && <Field label="Wholesale price"><input type="number" value={f.wholesale_price} onChange={(e) => set('wholesale_price', e.target.value)} /></Field>}
+          {!salesOff && <Field label="Contractor price"><input type="number" value={f.contractor_price} onChange={(e) => set('contractor_price', e.target.value)} /></Field>}
+          {!invOff && <Field label="Low-stock alert at"><input type="number" value={f.min_stock} onChange={(e) => set('min_stock', e.target.value)} /></Field>}
+          {!invOff && !p.id && <Field label="Opening stock"><input type="number" value={f.opening_stock ?? ''} onChange={(e) => set('opening_stock', e.target.value)} /></Field>}
+          {!invOff && !p.id && <Field label="Opening stock in"><Select value={f.warehouse_id} onChange={(v) => set('warehouse_id', v)} options={meta?.warehouses ?? []} placeholder="Showroom" /></Field>}
         </div>
         {p.id && <label className="check"><input type="checkbox" checked={!!+f.is_active} onChange={(e) => set('is_active', e.target.checked ? 1 : 0)} /> Active</label>}
         {!readOnly && <button className="btn" disabled={!f.name || a.busy} onClick={save}>Save</button>}
       </fieldset>
-      {full.data && (
+      {full.data && !invOff && (
         <div className="card" style={{ marginTop: 12 }}>
           <h3>Stock by godown</h3>
           {full.data.stock.map((s: any) => <div key={s.warehouse_id} className="list-item between"><span>{s.name}</span><b>{qty(s.qty)} {f.unit}</b></div>)}
@@ -207,7 +208,7 @@ function PartyForm({ kind, p, onClose, onSaved, readOnly }: { kind: 'customers' 
             <Field label="Customer type (decides price)">
               <div className="row" style={{ gap: 4 }}>
                 <select style={{ flex: 1 }} value={f.type} onChange={(e) => (e.target.value === '__add' ? setNewType({ name: '', price_type: 'retail' }) : set('type', e.target.value))}>
-                  {(types.data ?? []).map((t) => <option key={t.id} value={t.name}>{t.name} · {t.price_type} price</option>)}
+                  {(types.data ?? []).map((t) => <option key={t.id} value={t.name}>{t.name}{isOff(meta, 'sales') ? '' : ` · ${t.price_type} price`}</option>)}
                   <option value="__add">＋ Add new type…</option>
                 </select>
               </div>
@@ -240,10 +241,10 @@ function PartyForm({ kind, p, onClose, onSaved, readOnly }: { kind: 'customers' 
 
         <h3 style={{ marginTop: 14 }}>Credit & people</h3>
         <div className="grid g3">
-          {isC && <Field label="Credit limit (₹)"><input type="number" value={f.credit_limit} onChange={(e) => set('credit_limit', e.target.value)} /></Field>}
+          {isC && !isOff(meta, 'sales') && <Field label="Credit limit (₹)"><input type="number" value={f.credit_limit} onChange={(e) => set('credit_limit', e.target.value)} /></Field>}
           <Field label="Credit days"><input type="number" value={f.credit_days} onChange={(e) => set('credit_days', e.target.value)} /></Field>
           <Field label={isC ? 'Old dues (opening balance)' : 'Opening balance we owe'}><input type="number" value={f.opening_balance} onChange={(e) => set('opening_balance', e.target.value)} /></Field>
-          {isC && <Field label="Sales person"><Select value={f.sales_user_id} onChange={(v) => set('sales_user_id', v)} options={meta?.users ?? []} /></Field>}
+          {isC && !isOff(meta, 'sales') && <Field label="Sales person"><Select value={f.sales_user_id} onChange={(v) => set('sales_user_id', v)} options={meta?.users ?? []} /></Field>}
           {isC && <Field label="Recovery person"><Select value={f.recovery_user_id} onChange={(v) => set('recovery_user_id', v)} options={meta?.users ?? []} /></Field>}
         </div>
         {!isC && (
@@ -388,14 +389,17 @@ function ImportProducts({ onClose, onDone }: { onClose: () => void; onDone: () =
     const head = split(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, ''));
     setRows(lines.slice(1).map((l) => Object.fromEntries(split(l).map((v, i) => [head[i], v]))));
   };
-  const template = 'name,sku,barcode,category,unit,hsn,gst_rate,purchase_price,retail_price,wholesale_price,contractor_price,min_stock,opening_stock\nUltraTech OPC 53 Cement 50kg,CEM-UT53,,Cement,Bag,2523,28,350,420,400,390,50,0\n';
+  const invOff = isOff(meta, 'inventory'), salesOff = isOff(meta, 'sales');
+  const template = invOff || salesOff
+    ? 'name,sku,barcode,category,unit,hsn,gst_rate,purchase_price,retail_price\nUltraTech OPC 53 Cement 50kg,CEM-UT53,,Cement,Bag,2523,28,350,420\n'
+    : 'name,sku,barcode,category,unit,hsn,gst_rate,purchase_price,retail_price,wholesale_price,contractor_price,min_stock,opening_stock\nUltraTech OPC 53 Cement 50kg,CEM-UT53,,Cement,Bag,2523,28,350,420,400,390,50,0\n';
   return (
     <Drawer title="Import products from Excel / CSV" onClose={onClose}>
       <ErrorBox msg={a.err} />
       <p className="muted">Save your Excel sheet as <b>CSV</b> with these columns (first row = headings). Same name or SKU updates the product.</p>
       <a className="link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download="products-template.csv">Download template</a>
       <div style={{ margin: '12px 0' }}><input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files?.[0]?.text().then(parse)} /></div>
-      <Field label="Opening stock goes to"><Select value={wh} onChange={setWh} options={meta?.warehouses ?? []} placeholder="Showroom" /></Field>
+      {!invOff && <Field label="Opening stock goes to"><Select value={wh} onChange={setWh} options={meta?.warehouses ?? []} placeholder="Showroom" /></Field>}
       {rows.length > 0 && <p><b>{rows.length}</b> products ready · first: {rows[0].name}</p>}
       {res && <p className="muted">Created {res.created}, updated {res.updated}</p>}
       <button className="btn" disabled={!rows.length || a.busy} onClick={() => a.run(async () => { setRes(await api('/erp/masters/products/import', { body: { rows, warehouse_id: wh || null } })); setTimeout(onDone, 1200); })}>Import</button>

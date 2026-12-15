@@ -13,6 +13,7 @@ final class TaskTemplateController extends Controller
         $rows = Db::all("SELECT t.*, d.name AS department_name FROM task_templates t LEFT JOIN departments d ON d.id = t.department_id
                           WHERE t.company_id = ? AND (? = '' OR t.code LIKE ? OR t.title LIKE ?) ORDER BY t.code",
             [$this->cid, $q, "%$q%", "%$q%"]);
+        $rows = array_values(array_filter($rows, fn($r) => !\App\Services\Erp\Modules::hidesTemplate($this->cid, $r)));
         return array_map([self::class, 'present'], $rows);
     }
 

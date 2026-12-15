@@ -32,7 +32,7 @@ export default function Layout() {
   const off: string[] = meta?.modules_off ?? [];
   const loc = useLocation();
   const switchedOff = (path: string) => Object.entries(MODULE_PATHS).some(([m, p]) => off.includes(m) && (path === p || path.startsWith(p + '/')));
-  const groups = [...erpNav, ...(me?.role === 'employee' ? [] : nav)].map((g) => ({ ...g, items: g.items.filter(([path, , , mod]) => allowed(mod) && !switchedOff(path)) })).filter((g) => g.items.length);
+  const groups = [...erpNav, ...(me?.role === 'employee' ? [] : nav)].map((g) => ({ ...g, group: g.group === 'STOCK & PURCHASE' && off.includes('inventory') ? 'PURCHASE & PARTIES' : g.group, items: g.items.filter(([path, , , mod]) => allowed(mod) && !switchedOff(path)) })).filter((g) => g.items.length);
   const [menu, setMenu] = useState(false);
   // key for photo / voice-note links (files only) — loaded before pages render, refreshed every few hours
   const [mediaReady, setMediaReady] = useState(false);

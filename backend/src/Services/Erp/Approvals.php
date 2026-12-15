@@ -95,8 +95,11 @@ final class Approvals
         if ($user['role'] === 'employee') return [];
         $roleCond = $user['role'] === 'owner' ? "a.status = 'pending'" : "a.status = 'pending' AND a.approver_role = 'manager' AND a.requested_by <> ?";
         $p = $user['role'] === 'owner' ? [$cid] : [$cid, $user['id']];
-        return Db::all("SELECT a.*, u.name AS requested_by_name FROM approvals a LEFT JOIN users u ON u.id = a.requested_by
+        $rows = Db::all("SELECT a.*, u.name AS requested_by_name FROM approvals a LEFT JOIN users u ON u.id = a.requested_by
                          WHERE a.company_id = ? AND $roleCond ORDER BY a.id DESC LIMIT 300", $p);
+        // documents of switched-off modules (old sales bills, POs, stock adjustments) are not shown
+        $hide = Modules::hidden($cid, 'docs');
+        return $hide ? array_values(array_filter($rows, fn($r) => !in_array($r['doc_type'], $hide, true))) : $rows;
     }
 
     public static function history(int $cid, string $docType, int $docId): array

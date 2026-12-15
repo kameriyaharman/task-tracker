@@ -6,7 +6,7 @@ import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, Empty, ErrorBox, Field, Icon, Loading } from '../ui';
-import { ApprovalTrail, DataTable, Files, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useMeta, useProducts, type Line, PartySelect } from './common';
+import { ApprovalTrail, DataTable, Files, History, ItemsEditor, NoAccess, ReasonModal, Select, St, Tabs, can, d8, linesBody, qty, rs, useAction, useMeta, useProducts, type Line, PartySelect, isOff } from './common';
 
 export function PurchaseList() {
   const { meta } = useMeta();
@@ -193,12 +193,12 @@ export function GrnList() {
     <>
       <Topbar title="Goods received (GRN)" search={q} onSearch={setQ}
         action={can(meta, 'inventory', true) ? <div className="row" style={{ gap: 8 }}>
-          {!(meta?.modules_off ?? []).includes('purchase_orders') && <button className="btn" onClick={() => setPicking(true)}><Icon name="plus" /> Receive against PO</button>}
-          <button className="btn ghost" onClick={() => setCreating(true)}>Receive without PO</button></div> : undefined} />
+          {!isOff(meta, 'purchase_orders') && <button className="btn" onClick={() => setPicking(true)}><Icon name="plus" /> Receive against PO</button>}
+          <button className={isOff(meta, 'purchase_orders') ? 'btn' : 'btn ghost'} onClick={() => setCreating(true)}>{isOff(meta, 'purchase_orders') ? <><Icon name="plus" /> Enter purchase bill / goods received</> : 'Receive without PO'}</button></div> : undefined} />
       {picking && <OpenPoPicker onClose={() => setPicking(false)} onPick={(id) => nav(`/erp/purchase/${id}?receive=1`)} />}
       <Tabs value={status} onChange={setStatus} tabs={[['', 'All'], ['pending_approval', 'Waiting approval'], ['approved', 'Approved'], ['rejected', 'Rejected']]} />
       <DataTable rows={list.data} onRow={(r) => nav(`/erp/grn/${r.id}`)} cols={[
-        ['GRN', (r) => <b style={{ fontWeight: 500 }}>{r.grn_no}</b>], ['Date', (r) => d8(r.created_at)], ['Vendor', (r) => r.vendor_name], ['PO', (r) => r.po_no ?? '—'],
+        ['GRN', (r) => <b style={{ fontWeight: 500 }}>{r.grn_no}</b>], ['Date', (r) => d8(r.created_at)], ['Vendor', (r) => r.vendor_name], ...(isOff(meta, 'purchase_orders') ? [] : [['PO', (r: any) => r.po_no ?? '—'] as [string, (r: any) => any]]),
         ['Bill', (r) => r.bill_no ?? '—'], ['Godown', (r) => r.warehouse_name], ['Amount', (r) => rs(r.total), 'r'],
         ['Paid', (r) => (r.status === 'approved' ? rs(r.paid_amount) : '—'), 'r'], ['Status', (r) => <St s={r.status} />],
       ]} />
@@ -211,6 +211,7 @@ export function GrnDetail() {
   const { id } = useParams();
   const { data: g, error } = useApi<any>(`/erp/grns/${id}`);
   const nav = useNavigate();
+  const { meta } = useMeta();
   if (!g) return <><Topbar title="GRN" /><ErrorBox msg={error} /><Loading /></>;
   return (
     <>
@@ -220,7 +221,7 @@ export function GrnDetail() {
       {g.status === 'approved' && (g.approvals ?? []).length > 0 && <div className="lock-note ok">✅ Approved — stock added and vendor bill counted.</div>}
       {g.status === 'rejected' && <div className="lock-note warn">✖ Rejected — stock was not added.</div>}
       <div className="card doc">
-        <div className="between"><div><h2 style={{ margin: 0 }}>{g.vendor_name}</h2><div className="muted">Bill {g.bill_no ?? '—'} · {d8(g.bill_date)}{g.po_no && <> · <a className="link" onClick={() => nav(`/erp/purchase/${g.po_id}`)}>{g.po_no}</a></>}</div>
+        <div className="between"><div><h2 style={{ margin: 0 }}>{g.vendor_name}</h2><div className="muted">Bill {g.bill_no ?? '—'} · {d8(g.bill_date)}{g.po_no && !isOff(meta, 'purchase_orders') && <> · <a className="link" onClick={() => nav(`/erp/purchase/${g.po_id}`)}>{g.po_no}</a></>}</div>
           {(g.eway_bill_no || g.vehicle_no || g.transporter || g.irn) && <div className="muted">{[g.eway_bill_no && `e-Way bill ${g.eway_bill_no}`, g.vehicle_no && `Vehicle ${g.vehicle_no}`, g.transporter && `Transporter ${g.transporter}`, g.irn && `IRN ${String(g.irn).slice(0, 16)}…`].filter(Boolean).join(' · ')}</div>}</div><St s={g.status} /></div>
         <table className="t" style={{ marginTop: 12 }}>
           <thead><tr><th>Item</th><th style={{ textAlign: 'right' }}>Accepted</th><th style={{ textAlign: 'right' }}>Damaged</th><th style={{ textAlign: 'right' }}>Rate</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>

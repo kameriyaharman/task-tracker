@@ -14,7 +14,10 @@ final class WorkflowController extends Base
                                 (SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id = w.id) AS total_runs
                            FROM workflows w WHERE w.company_id = ? ORDER BY w.id', [$this->cid]);
         foreach ($rows as &$r) $r['steps'] = json_decode($r['steps'], true) ?: [];
-        return ['events' => Workflow::EVENTS, 'workflows' => $rows];
+        unset($r);
+        $hide = \App\Services\Erp\Modules::hidden($this->cid, 'events');
+        $rows = array_values(array_filter($rows, fn($r) => !in_array($r['trigger_event'] ?? $r['event'] ?? '', $hide, true)));
+        return ['events' => \App\Services\Erp\Modules::filter($this->cid, 'events', Workflow::EVENTS), 'workflows' => $rows];
     }
 
     public function store(): array { return $this->save(null); }

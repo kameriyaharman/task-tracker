@@ -4,12 +4,13 @@ import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
 import { Drawer, ErrorBox, Field, Icon } from '../ui';
-import { DataTable, Kpi, NoAccess, Select, St, Tabs, can, d8, rs, useAction, useList, useMeta } from './common';
+import { DataTable, Kpi, NoAccess, Select, St, Tabs, can, d8, isOff, rs, useAction, useList, useMeta } from './common';
 
 /** Receive from customer / pay vendor — against a specific bill (or PO advance), part or full. */
 export function PaymentForm({ direction, partyId, amount, invoiceId, onClose, onSaved }: { direction: 'in' | 'out'; partyId?: any; amount?: number; invoiceId?: any; onClose: () => void; onSaved: () => void }) {
   const parties = useList(direction === 'in' ? 'customers' : 'vendors');
   const isIn = direction === 'in';
+  const { meta } = useMeta();
   const [f, setF] = useState<any>({ party_id: partyId ?? '', amount: amount ? Math.round(amount) : '', mode: isIn ? 'cash' : 'bank', reference: '', pay_date: new Date().toISOString().slice(0, 10), notes: '',
     bill: invoiceId ? String(invoiceId) : '', settlement: invoiceId ? 'full' : 'on_account', po_id: '' });
   const ob = useApi<any>(f.party_id ? '/erp/open-bills' : null, { party: isIn ? 'customer' : 'vendor', id: f.party_id });
@@ -53,13 +54,13 @@ export function PaymentForm({ direction, partyId, amount, invoiceId, onClose, on
       <div className="grid g2">
         <Field label="Against which bill">
           <select value={f.bill} onChange={(e) => pickBill(e.target.value)}>
-            <option value="">{isIn ? 'No specific bill (oldest first)' : 'No bill — on account / PO advance'}</option>
+            <option value="">{isIn ? 'No specific bill (oldest first)' : isOff(meta, 'purchase_orders') ? 'No bill — on account' : 'No bill — on account / PO advance'}</option>
             {bills.map((b) => <option key={b.id} value={b.id}>{b.no} · balance {rs(b.due)} · {b.age} days</option>)}
           </select>
         </Field>
         <Field label="Payment is">
           <select value={f.settlement} onChange={(e) => setF({ ...f, settlement: e.target.value, amount: e.target.value === 'full' && bill ? Number(bill.due) : f.amount })}>
-            {f.bill ? <><option value="full">Full & final for this bill</option><option value="part">Part payment</option></> : <><option value="on_account">On account</option>{!isIn && <option value="advance">Advance against PO</option>}</>}
+            {f.bill ? <><option value="full">Full & final for this bill</option><option value="part">Part payment</option></> : <><option value="on_account">On account</option>{!isIn && !isOff(meta, 'purchase_orders') && <option value="advance">Advance against PO</option>}</>}
           </select>
         </Field>
         {!isIn && !f.bill && f.settlement === 'advance' && (
@@ -130,7 +131,7 @@ export default function Accounts() {
       {tab === 'payments' && (
         <DataTable rows={pays.data} cols={[
           ['No.', (r) => r.pay_no], ['Date', (r) => d8(r.pay_date)], ['Type', (r) => (r.direction === 'in' ? 'Received' : 'Paid')], ['Party', (r) => r.party_name],
-          ['Mode', (r) => <St s={r.mode} />], ['Against', (r) => <>{r.invoice_no || r.grn_no || (r.po_no ? `PO ${r.po_no}` : 'On account')}{r.settlement ? <div className="muted">{({ full: 'Full & final', part: 'Part', advance: 'Advance', on_account: 'On account' } as any)[r.settlement]}</div> : null}</>],
+          ['Mode', (r) => <St s={r.mode} />], ['Against', (r) => <>{r.invoice_no || r.grn_no || (r.po_no && !isOff(meta, 'purchase_orders') ? `PO ${r.po_no}` : 'On account')}{r.settlement ? <div className="muted">{({ full: 'Full & final', part: 'Part', advance: 'Advance', on_account: 'On account' } as any)[r.settlement]}</div> : null}</>],
           ['Ref', (r) => r.reference ?? ''],
           ['Amount', (r) => <b style={{ color: r.direction === 'in' ? 'var(--green)' : undefined }}>{rs(r.amount, 2)}</b>, 'r'], ['Status', (r) => <St s={r.status} />], ['By', (r) => r.created_by_name],
         ]} />

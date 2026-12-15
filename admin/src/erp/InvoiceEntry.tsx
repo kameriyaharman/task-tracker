@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useApi } from '../hooks';
 import { DateInput } from '../dateinput';
 import { Drawer, ErrorBox } from '../ui';
-import { GstinInput, gstCheck, PartyQuick, ProductQuick, ProductSearch, Select, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line } from './common';
+import { GstinInput, gstCheck, PartyQuick, ProductQuick, ProductSearch, Select, linesBody, qty, rs, useAction, useList, useMeta, useProducts, type Line, isOff } from './common';
 import { CostStrip, inWords } from './InvoiceSheet';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -321,7 +321,7 @@ export function PurchaseHeader({ h, setH, lockVendor, vendorName }: { h: Purchas
             <Box label="Mode/Terms of Payment"><input className="ie-in" value={m.payment_terms ?? ''} onChange={setM('payment_terms')} /></Box></tr>
           <tr><Box label="Delivery Note"><input className="ie-in" value={m.delivery_note ?? ''} onChange={setM('delivery_note')} /></Box>
             <Box label="Reference No. & Date."><input className="ie-in" value={m.reference_no ?? ''} onChange={setM('reference_no')} /></Box></tr>
-          <tr><Box label="Buyer's Order No. (our PO)"><input className="ie-in" value={m.buyer_order_no ?? ''} onChange={setM('buyer_order_no')} /></Box>
+          <tr><Box label={isOff(useMeta().meta, 'purchase_orders') ? "Buyer's Order No." : "Buyer's Order No. (our PO)"}><input className="ie-in" value={m.buyer_order_no ?? ''} onChange={setM('buyer_order_no')} /></Box>
             <Box label="Other References"><input className="ie-in" value={m.other_references ?? ''} onChange={setM('other_references')} /></Box></tr>
           <tr><td rowSpan={4} className="ie-left"><div className="ie-lbl">Consignee / Buyer (us)</div><CompanyBlock p={profile.data ?? {}} /></td>
             <Box label="Dispatch Doc No."><input className="ie-in" value={m.dispatch_doc_no ?? ''} onChange={setM('dispatch_doc_no')} /></Box>

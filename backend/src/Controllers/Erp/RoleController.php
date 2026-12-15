@@ -11,7 +11,10 @@ final class RoleController extends Base
     {
         $rows = Db::all('SELECT r.*, (SELECT COUNT(*) FROM users u WHERE u.erp_role_id = r.id AND u.is_active = 1) AS members FROM erp_roles r WHERE r.company_id = ? ORDER BY r.name', [$this->cid]);
         foreach ($rows as &$r) $r['perms'] = json_decode($r['perms'], true) ?: [];
-        return ['modules' => Perm::MODULES, 'roles' => $rows];
+        $mods = \App\Services\Erp\Modules::filter($this->cid, 'perms', Perm::MODULES);
+        if (\App\Services\Erp\Modules::isOff($this->cid, 'inventory')) $mods['inventory'] = 'Goods received (GRN)';
+        if (\App\Services\Erp\Modules::isOff($this->cid, 'purchase_orders') && isset($mods['purchase'])) $mods['purchase'] = 'Vendors & vendor payments';
+        return ['modules' => $mods, 'roles' => $rows];
     }
 
     public function store(): array { return $this->save(null); }
@@ -26,6 +29,9 @@ final class RoleController extends Base
         foreach ((array) $this->req->input('perms', []) as $m => $lvl) if (isset(Perm::MODULES[$m]) && in_array($lvl, ['view', 'edit'], true)) $perms[$m] = $lvl;
         if ($id) {
             if (!Db::value('SELECT 1 FROM erp_roles WHERE id = ? AND company_id = ?', [$id, $this->cid])) throw HttpError::notFound();
+            // keep access for switched-off modules as it was (not shown on screen, so not sent back)
+            $old = json_decode((string) Db::value('SELECT perms FROM erp_roles WHERE id = ?', [$id]), true) ?: [];
+            foreach (\App\Services\Erp\Modules::hidden($this->cid, 'perms') as $m) if (isset($old[$m]) && !isset($perms[$m])) $perms[$m] = $old[$m];
             Db::update('erp_roles', $id, ['name' => mb_substr($name, 0, 80), 'perms' => json_encode($perms)], $this->cid);
         } else {
             $id = Db::insert('erp_roles', ['company_id' => $this->cid, 'name' => mb_substr($name, 0, 80), 'perms' => json_encode($perms)]);

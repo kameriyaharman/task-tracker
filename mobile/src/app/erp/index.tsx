@@ -18,7 +18,7 @@ export default function ErpHome() {
     ['🚚', 'My deliveries', '/erp/deliveries', !off.includes('delivery')],
     ['📞', 'Udhari recovery', '/erp/recovery', canErp(perms, 'recovery')],
     ['📦', 'Stock check', '/erp/stock', !off.includes('inventory') && (canErp(perms, 'inventory') || canErp(perms, 'sales'))],
-    ['🏗️', 'Receive goods (GRN)', '/erp/receive', canErp(perms, 'inventory', true)],
+    ['🏗️', 'Receive goods (GRN)', '/erp/receive', !off.includes('purchase_orders') && canErp(perms, 'inventory', true)],
     ['🧾', 'Add expense', '/erp/expense', true],
   ];
   return (

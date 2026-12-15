@@ -238,7 +238,9 @@ const REPORTS: [string, string][] = [
   ['expenses', 'Expenses'], ['gst', 'GST summary'], ['employee_performance', 'Employee performance'], ['pending_tasks', 'Pending tasks'], ['overdue_tasks', 'Overdue tasks'],
 ];
 export function ErpReports() {
-  const [type, setType] = useState('sales');
+  const hiddenReports = useMeta().meta?.hidden?.reports ?? [];
+  const reports = REPORTS.filter(([k]) => !hiddenReports.includes(k));
+  const [type, setType] = useState(reports.some(([k]) => k === 'sales') ? 'sales' : 'recovery');
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const r = useApi<any>(`/erp/reports/${type}`, { from, to });
@@ -246,7 +248,7 @@ export function ErpReports() {
     <>
       <Topbar title="Business reports" action={<button className="btn ghost" onClick={() => download(`/erp/reports/${type}`, { from, to, format: 'csv' }, `${type}-${from}-${to}.csv`)}><Icon name="download" /> Excel (CSV)</button>} />
       <div className="chips">
-        <select value={type} onChange={(e) => setType(e.target.value)}>{REPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select value={type} onChange={(e) => setType(e.target.value)}>{reports.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <DateInput className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
         <DateInput className="input" value={to} onChange={(e) => setTo(e.target.value)} />
         <span className="muted">Customer / vendor outstanding & aging are under Accounts.</span>

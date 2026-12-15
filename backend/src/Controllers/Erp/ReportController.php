@@ -9,11 +9,7 @@ final class ReportController extends Base
 {
     public const SWITCHABLE = ['sales' => 'Sales & bills', 'delivery' => 'Deliveries', 'purchase_orders' => 'Purchase orders', 'inventory' => 'Stock'];
 
-    public static function modulesOff(int $cid): array
-    {
-        $s = json_decode((string) Db::value('SELECT erp_settings FROM companies WHERE id = ?', [$cid]), true) ?: [];
-        return array_values(array_intersect((array) ($s['modules_off'] ?? []), array_keys(self::SWITCHABLE)));
-    }
+    public static function modulesOff(int $cid): array { return \App\Services\Erp\Modules::off($cid); }
 
     /** GET/POST /erp/modules {off: [...]} — boss switches whole modules on/off (data is kept) */
     public function modules(): array
@@ -24,6 +20,7 @@ final class ReportController extends Base
             $s = json_decode((string) Db::value('SELECT erp_settings FROM companies WHERE id = ?', [$this->cid]), true) ?: [];
             $s['modules_off'] = $off;
             Db::exec('UPDATE companies SET erp_settings = ? WHERE id = ?', [json_encode($s), $this->cid]);
+            \App\Services\Erp\Modules::forget($this->cid);
         }
         return ['off' => self::modulesOff($this->cid), 'all' => self::SWITCHABLE];
     }
@@ -43,6 +40,7 @@ final class ReportController extends Base
             'users' => Db::all('SELECT u.id, u.name, u.role, u.erp_role_id, u.department_id, r.name AS erp_role FROM users u LEFT JOIN erp_roles r ON r.id = u.erp_role_id WHERE u.company_id = ? AND u.is_active = 1 ORDER BY u.name', [$this->cid]),
             'pending_approvals' => count(Approvals::pendingFor($this->user)),
             'doc_labels' => Approvals::DOC_LABELS,
+            'hidden' => ['reports' => \App\Services\Erp\Modules::hidden($this->cid, 'reports'), 'perms' => \App\Services\Erp\Modules::hidden($this->cid, 'perms')],
         ];
     }
 
@@ -96,6 +94,7 @@ final class ReportController extends Base
     public function report(): ?array
     {
         $type = $this->req->params['type'] ?? '';
+        if (in_array($type, \App\Services\Erp\Modules::hidden($this->cid, 'reports'), true)) throw HttpError::badRequest('This report belongs to a module that is switched off (Business profile → Modules in use)');
         $from = $this->q('from', date('Y-m-01'));
         $to = $this->q('to', date('Y-m-d'));
         $c = $this->cid;

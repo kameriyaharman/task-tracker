@@ -11,7 +11,7 @@ export type Meta = {
   categories: { id: number; name: string }[]; brands: { id: number; name: string }[];
   erp_roles: { id: number; name: string }[];
   users: { id: number; name: string; role: string; erp_role_id: number | null; erp_role: string | null }[];
-  pending_approvals: number; doc_labels: Record<string, string>; modules_off?: string[];
+  pending_approvals: number; doc_labels: Record<string, string>; modules_off?: string[]; hidden?: { reports: string[]; perms: string[] };
 };
 
 const MetaCtx = createContext<{ meta: Meta | null; reload: () => void }>({ meta: null, reload: () => {} });
@@ -501,3 +501,6 @@ export function GstinInput({ value, onChange, onValid, className, placeholder }:
     </div>
   );
 }
+
+/** true when the boss switched this module off (Business profile → Modules in use) */
+export const isOff = (meta: Meta | null | undefined, m: 'sales' | 'delivery' | 'purchase_orders' | 'inventory') => (meta?.modules_off ?? []).includes(m);

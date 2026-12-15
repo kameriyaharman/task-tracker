@@ -131,10 +131,21 @@ final class AccountsController extends Base
                 $buckets[$k] += $due;
                 if ($a <= 30) $buckets[$a <= 7 ? 'b0_7' : 'b8_30'] += $due;
             }
-            $buckets['b90'] += max(0, $bal - $billSum); // unallocated old dues (opening balance)
-            $buckets['oldest_days'] = $bal - $billSum > 0.5 ? max($oldest, 91) : $oldest;
+            // the rest of the balance: udhari added by hand (newest still unpaid — money received clears the oldest first), then the opening balance
+            $rest = max(0, $bal - $billSum);
+            if ($party === 'customer' && $rest > 0.5) {
+                foreach (Db::all("SELECT amount, DATEDIFF(CURDATE(), COALESCE(pay_by, due_on)) AS age FROM customer_dues WHERE customer_id = ? AND status = 'active' ORDER BY due_on DESC, id DESC", [$p['id']]) as $du) {
+                    if ($rest < 0.5) break;
+                    $part = min($rest, (float) $du['amount']); $rest -= $part; $a = max(0, (int) $du['age']); $oldest = max($oldest, $a);
+                    $buckets[$a <= 30 ? 'b0_30' : ($a <= 60 ? 'b31_60' : ($a <= 90 ? 'b61_90' : 'b90'))] += $part;
+                    if ($a <= 30) $buckets[$a <= 7 ? 'b0_7' : 'b8_30'] += $part;
+                }
+            }
+            $buckets['b90'] += $rest; // unallocated old dues (opening balance)
+            $buckets['oldest_days'] = $rest > 0.5 ? max($oldest, 91) : $oldest;
             $buckets['bills'] = count($by[$p['id']] ?? []);
-            $overdue = $party === 'customer' ? (float) Db::value("SELECT COALESCE(SUM(total - paid_amount),0) FROM sales_docs WHERE customer_id = ? AND doc_type = 'invoice' AND status = 'final' AND due_date < CURDATE()", [$p['id']]) : 0;
+            $overdue = $party === 'customer' ? (float) Db::value("SELECT COALESCE(SUM(total - paid_amount),0) FROM sales_docs WHERE customer_id = ? AND doc_type = 'invoice' AND status = 'final' AND due_date < CURDATE()", [$p['id']])
+                + min(max(0, $bal - $billSum), (float) Db::value("SELECT COALESCE(SUM(amount),0) FROM customer_dues WHERE customer_id = ? AND status = 'active' AND pay_by < CURDATE()", [$p['id']])) : 0;
             $row = $p + ['outstanding' => $bal, 'overdue' => $overdue] + array_map(fn($v) => round($v, 2), $buckets);
             if ($party === 'customer') {
                 $row['last_followup'] = Db::one('SELECT outcome, promise_date, promise_amount, note, created_at FROM recovery_followups WHERE customer_id = ? ORDER BY id DESC LIMIT 1', [$p['id']]);

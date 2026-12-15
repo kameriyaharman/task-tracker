@@ -35,7 +35,10 @@ final class ApprovalController extends Base
     public function rules(): array
     {
         if ($this->user['role'] === 'employee') throw HttpError::forbidden();
-        return ['types' => Approvals::RULE_TYPES, 'rules' => Db::all('SELECT * FROM approval_rules WHERE company_id = ? ORDER BY doc_type, min_amount', [$this->cid])];
+        // rules of switched-off modules are kept in the DB but not shown
+        $hide = \App\Services\Erp\Modules::hidden($this->cid, 'rules');
+        $rules = array_values(array_filter(Db::all('SELECT * FROM approval_rules WHERE company_id = ? ORDER BY doc_type, min_amount', [$this->cid]), fn($r) => !in_array($r['doc_type'], $hide, true)));
+        return ['types' => \App\Services\Erp\Modules::filter($this->cid, 'rules', Approvals::RULE_TYPES), 'rules' => $rules];
     }
 
     /** PUT-style replace: POST /erp/approval-rules {rules:[{doc_type, min_amount, levels, is_active}]} — boss only */
@@ -44,9 +47,11 @@ final class ApprovalController extends Base
         $this->need('approval_rules', true);
         $rules = (array) $this->req->input('rules', []);
         Db::tx(function () use ($rules) {
-            Db::exec('DELETE FROM approval_rules WHERE company_id = ?', [$this->cid]);
+            $hide = \App\Services\Erp\Modules::hidden($this->cid, 'rules');
+            $keepSql = $hide ? ' AND doc_type NOT IN (' . implode(',', array_fill(0, count($hide), '?')) . ')' : '';
+            Db::exec('DELETE FROM approval_rules WHERE company_id = ?' . $keepSql, array_merge([$this->cid], $hide));
             foreach ($rules as $r) {
-                if (!isset(Approvals::RULE_TYPES[$r['doc_type'] ?? ''])) continue;
+                if (!isset(Approvals::RULE_TYPES[$r['doc_type'] ?? '']) || in_array($r['doc_type'], $hide, true)) continue;
                 Db::insert('approval_rules', ['company_id' => $this->cid, 'doc_type' => $r['doc_type'], 'min_amount' => max(0, (float) ($r['min_amount'] ?? 0)),
                     'levels' => in_array($r['levels'] ?? '', ['manager', 'owner', 'manager_owner'], true) ? $r['levels'] : 'manager', 'is_active' => !isset($r['is_active']) || $r['is_active'] ? 1 : 0]);
             }
