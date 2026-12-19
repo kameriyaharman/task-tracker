@@ -55,6 +55,11 @@ export default function NewTask() {
   const chosenFirst = [...matches.filter((x) => assignees.includes(x.id)), ...matches.filter((x) => !assignees.includes(x.id))];
   const shown = showAll || who || dept ? chosenFirst : chosenFirst.slice(0, 8);
   useEffect(() => { if (!dueTouched && defaults.data) setDue(defaultDue(defaults.data.default_due_hours)); }, [defaults.data]); // eslint-disable-line
+  // who can't take work on the task's date (approved leave / absent / inactive)
+  const dueDay = sqlDateTime(due).slice(0, 10);
+  const avail = useApi<{ unavailable: Record<string, string> }>(`/employees/availability?date=${dueDay}`);
+  const offWhy = (id: number) => avail.data?.unavailable?.[String(id)];
+  const [saveTpl, setSaveTpl] = useState(false);
 
   const applyTemplate = (id: number) => {
     const tp = templates.data?.find((x) => x.id === id);
@@ -70,6 +75,8 @@ export default function NewTask() {
     const e: Record<string, string> = {};
     if (title.trim().length < 2) e.title = 'Write what has to be done';
     if (!assignees.length) e.assignee = 'choose at least one person';
+    const busyPeople = assignees.filter((a) => offWhy(a));
+    if (busyPeople.length) e.assignee = busyPeople.map((a) => `${nameOf(a).split(' ')[0]}: ${offWhy(a)}`).join(', ') + ' — choose someone else or change the date';
     if (freq === 'none' && due < new Date(Date.now() - 60e3)) e.due = 'time is in the past';
     if (freq === 'monthly' && !(+monthDay >= 1 && +monthDay <= 31)) e.repeat = 'Date must be 1–31';
     if (voice.recording) e.voice = 'Stop the recording first';
@@ -101,6 +108,10 @@ export default function NewTask() {
           { attachments: files, voice_note: voice.file },
         ),
       });
+      if (saveTpl && isManager) {
+        await api('/task-templates', { body: { code: title.trim().slice(0, 20).toUpperCase(), title: title.trim(), priority, department_id: dept ?? undefined,
+          checklist: checklist.filter((c) => c.label.trim()) } }).catch(() => {});
+      }
       if (r.needs_approval) Alert.alert('Sent for approval', `${r.approver_name} will approve it, then it reaches ${assignees.length > 1 ? 'them' : nameOf(assignees[0]).split(' ')[0]}.`);
       router.replace(`/task/${r.id}`);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -147,7 +158,7 @@ export default function NewTask() {
           <T style={{ fontWeight: '700' }} color={errors.assignee ? C.red : C.text}>{t('assign_to')} * {assignees.length ? `· ${assignees.length} chosen` : ''}</T>
           {dept && visible.length > 0 ? <Text onPress={() => setAssignees(Array.from(new Set([...assignees, ...visible.map((x) => x.id)])))} style={{ color: C.gold, fontWeight: '600' }}>＋ All {visible.length}</Text> : null}
         </Row>
-        {errors.assignee ? <T color={C.red} size={12} style={{ marginBottom: 6 }}>Tick at least one person</T> : null}
+        {errors.assignee ? <T color={C.red} size={12} style={{ marginBottom: 6 }}>{errors.assignee.startsWith('choose at least') ? 'Tick at least one person' : errors.assignee}</T> : null}
         {(people.data?.length ?? 0) > 8 && <TextInput value={who} onChangeText={setWho} placeholder="Search person…" placeholderTextColor={C.muted}
           style={{ borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 6, color: C.text }} />}
         {people.loading && !people.data ? <T muted>Loading people…</T> : null}
@@ -155,14 +166,14 @@ export default function NewTask() {
         {shown.map((x) => {
           const on = assignees.includes(x.id);
           return (
-            <Pressable key={x.id} onPress={() => { setErrors({ ...errors, assignee: '' }); setAssignees(on ? assignees.filter((a) => a !== x.id) : [...assignees, x.id]); }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: '#F1E8DB' }}>
+            <Pressable key={x.id} disabled={!!offWhy(x.id) && !on} onPress={() => { setErrors({ ...errors, assignee: '' }); setAssignees(on ? assignees.filter((a) => a !== x.id) : [...assignees, x.id]); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: '#F1E8DB', opacity: offWhy(x.id) ? 0.5 : 1 }}>
               <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: on ? C.gold : C.line, backgroundColor: on ? C.gold : '#fff', alignItems: 'center', justifyContent: 'center' }}>
                 {on && <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text>}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, color: C.text }}>{x.name}{x.id === me?.id ? ' (me)' : ''}</Text>
-                <Text style={{ fontSize: 12, color: C.muted }}>{[x.designation, x.department_name].filter(Boolean).join(' · ')}</Text>
+                <Text style={{ fontSize: 15, color: C.text }}>{x.name}{x.id === me?.id ? ' (me)' : ''}{x.role === 'owner' ? ' · Admin' : x.role === 'manager' ? ' · Manager' : ''}</Text>
+                <Text style={{ fontSize: 12, color: offWhy(x.id) ? C.red : C.muted }}>{offWhy(x.id) ? `⛔ ${offWhy(x.id)}` : [x.designation, x.department_name].filter(Boolean).join(' · ')}</Text>
               </View>
             </Pressable>
           );
@@ -201,6 +212,7 @@ export default function NewTask() {
         <Row style={{ justifyContent: 'space-between', paddingVertical: 6 }}><T color={emergency ? C.red : undefined}>🚨 Emergency (urgent alert)</T><Switch value={emergency} onValueChange={(v) => { setEmergency(v); if (v) { setPriority('urgent'); if (dept) setAssignees(visible.map((x) => x.id)); } }} trackColor={{ true: C.red }} /></Row>
         <Row style={{ justifyContent: 'space-between', paddingVertical: 6 }}><T>🟢 {t('send_whatsapp')}</T><Switch value={whatsapp} onValueChange={setWhatsapp} trackColor={{ true: C.green }} /></Row>
         <Row style={{ justifyContent: 'space-between', paddingVertical: 6 }}><T>⏰ {t('remind_before')}</T><Switch value={remind} onValueChange={setRemind} trackColor={{ true: C.gold }} /></Row>
+        {isManager && <Row style={{ justifyContent: 'space-between', paddingVertical: 6 }}><T>📋 Also save as a template</T><Switch value={saveTpl} onValueChange={setSaveTpl} trackColor={{ true: C.gold }} /></Row>}
       </Card>
 
       <Button title={`${emergency ? '🚨 ' : ''}${!isManager && assignees.some((a) => a !== me?.id) ? 'Send for approval' : assignees.length > 1 ? `${t('assign_task')} (${assignees.length})` : t('assign_task')}`} onPress={save} loading={busy} />

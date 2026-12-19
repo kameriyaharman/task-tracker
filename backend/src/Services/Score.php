@@ -16,7 +16,7 @@ final class Score
 
         $userWhere = $userIds ? ' AND u.id IN ' . Db::in($userIds) : '';
         $users = Db::all("SELECT u.id, u.name, u.designation, d.name AS department FROM users u LEFT JOIN departments d ON d.id = u.department_id
-                           WHERE u.company_id = ? AND u.is_active = 1 AND u.role <> 'owner' $userWhere", array_merge([$cid], $userIds ?? []));
+                           WHERE u.company_id = ? AND u.is_active = 1 $userWhere", array_merge([$cid], $userIds ?? []));
 
         // working days elapsed (Mon–Sat, minus holidays)
         $hol = array_column(Db::all('SELECT holiday_date FROM holidays WHERE company_id = ? AND holiday_date >= ? AND holiday_date < ?', [$cid, $start, $end]), 'holiday_date');

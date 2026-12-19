@@ -58,6 +58,13 @@ final class RecurringEngine
         $exists = Db::value('SELECT id FROM tasks WHERE recurring_rule_id = ? AND DATE(due_at) = ?', [$r['id'], $date]);
         if ($exists) return null;
         $assignee = self::assigneeFor($r);
+        // person on leave / absent / inactive that day → their deputy (if free), so the work still gets done
+        $off = \App\Services\Availability::unavailable((int) $r['company_id'], $date);
+        if (isset($off[$assignee])) {
+            $dep = (int) Db::value('SELECT deputy_id FROM users WHERE id = ?', [$assignee]);
+            if ($dep && !isset($off[$dep])) $assignee = $dep;
+            elseif (($off[$assignee] ?? '') === 'Inactive') return null;
+        }
         $id = Db::insert('tasks', [
             'company_id' => $r['company_id'], 'title' => $r['title'], 'description' => $r['description'],
             'assigned_to' => $assignee, 'assigned_by' => $r['created_by'], 'department_id' => $r['department_id'],

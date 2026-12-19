@@ -134,6 +134,7 @@ $r->post('/ai/suggestions/{id}/skip', [C\AiController::class, 'skip'], 'manager'
 $r->get('/dashboard', [C\DashboardController::class, 'index'], 'manager');
 $r->get('/reports/summary', [C\ReportController::class, 'summary'], 'manager');
 $r->get('/reports/export', [C\ReportController::class, 'export'], 'manager');
+$r->get('/employees/availability', [C\EmployeeController::class, 'availability']);
 $r->get('/employees', [C\EmployeeController::class, 'index']);
 $r->post('/employees', [C\EmployeeController::class, 'store'], 'manager');
 $r->post('/employees/pins', [C\EmployeeController::class, 'generatePins'], 'manager');

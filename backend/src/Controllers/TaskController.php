@@ -195,6 +195,8 @@ final class TaskController extends Controller
             $hours = (int) (Db::value("SELECT JSON_UNQUOTE(JSON_EXTRACT(erp_settings, '$.default_due_hours')) FROM companies WHERE id = ?", [$this->cid]) ?: 4);
             $base['due_at'] = date('Y-m-d H:i:00', time() + $hours * 3600);
         }
+        // attendance / leave / active check for the task's date
+        foreach ($assignees as $a) \App\Services\Availability::assert($this->cid, (int) $a, $base['due_at']);
         $repeat = $this->req->input('repeat');
         if (is_string($repeat)) $repeat = json_decode($repeat, true);
         $checklist = $this->checklistInput();
@@ -377,6 +379,10 @@ final class TaskController extends Controller
         if (!$this->canManage($t)) throw HttpError::forbidden('Only the person who assigned this task can edit it');
         $data = self::cleanTaskData($this->req->only(self::EDITABLE));
         if (isset($data['assigned_to'])) $this->assertSameCompanyUser((int) $data['assigned_to']);
+        $dueChanged = !empty($data['due_at']) && date('Y-m-d', strtotime((string) $data['due_at'])) !== date('Y-m-d', strtotime((string) $t['due_at']));
+        if ((isset($data['assigned_to']) && (int) $data['assigned_to'] !== $t['assigned_to']) || $dueChanged) {
+            \App\Services\Availability::assert($this->cid, (int) ($data['assigned_to'] ?? $t['assigned_to']), $data['due_at'] ?? $t['due_at']);
+        }
         if (isset($data['send_whatsapp'])) $data['send_whatsapp'] = $data['send_whatsapp'] ? 1 : 0;
         if (isset($data['due_at'])) { $data['reminder_sent_at'] = null; if (strtotime($data['due_at']) > time()) $data['escalation_level'] = 0; }
         if ($r = $this->req->int('manager_rating')) $data['manager_rating'] = max(1, min(5, $r));
@@ -598,6 +604,7 @@ final class TaskController extends Controller
         if (!$to) throw HttpError::badRequest('Missing fields: to_user — choose who should do it now');
         if ($to === $t['assigned_to']) throw HttpError::badRequest('This task is already with that person — choose someone else');
         $this->assertSameCompanyUser($to);
+        \App\Services\Availability::assert($this->cid, $to, $this->req->input('due_at') ?: (strtotime((string) $t['due_at']) > time() ? $t['due_at'] : null));
         $reason = mb_substr(trim((string) $this->req->input('reason')), 0, 250);
         $penalize = filter_var($this->req->input('penalize'), FILTER_VALIDATE_BOOLEAN);
         $fromName = $t['assignee_name'];
@@ -628,6 +635,7 @@ final class TaskController extends Controller
         if (!$to) throw HttpError::badRequest('Choose who will take over the tasks');
         if ($from === $to) throw HttpError::badRequest('Choose a different person');
         $this->assertSameCompanyUser($from); $this->assertSameCompanyUser($to);
+        if (!Db::value('SELECT is_active FROM users WHERE id = ?', [$to])) throw HttpError::badRequest('That person is inactive — choose an active employee');
         if ($from !== $this->uid() && !$this->isManager()) throw HttpError::forbidden('Only a manager can hand over someone else\'s tasks');
         $ids = array_map('intval', array_column(Db::all("SELECT id FROM tasks WHERE company_id = ? AND assigned_to = ? AND status NOT IN ('done','cancelled')", [$this->cid, $from]), 'id'));
         if (!$ids) throw HttpError::badRequest('There are no open tasks to hand over');

@@ -54,9 +54,30 @@ final class EmployeeController extends Controller
             if (!preg_match('/^\d{4}$/', (string) $pin)) throw HttpError::badRequest('App PIN must be 4 digits');
             $data['pin_hash'] = password_hash((string) $pin, PASSWORD_DEFAULT); $data['pin_fails'] = 0; $data['pin_locked_until'] = null;
         }
+        if (array_key_exists('is_active', $data) && !(int) $data['is_active']) {
+            if ($id === $this->uid()) throw HttpError::badRequest('You cannot make yourself inactive');
+            if ($target['role'] === 'owner' && (int) Db::value("SELECT COUNT(*) FROM users WHERE company_id = ? AND role = 'owner' AND is_active = 1", [$this->cid]) <= 1) {
+                throw HttpError::badRequest('This is the only boss login — it cannot be made inactive');
+            }
+        }
         Db::update('users', $id, $data, $this->cid);
         $this->promoteManager($data['manager_id'] ?? null);
-        return $this->one($id);
+        $out = $this->one($id);
+        if (array_key_exists('is_active', $data) && !(int) $data['is_active'] && (int) $target['is_active']) {
+            // inactive: can't log in, gets no new work; old tasks/attendance stay. Tell the admin what is still open.
+            Db::exec('UPDATE users SET pin_fails = 0 WHERE id = ?', [$id]);
+            $open = (int) Db::value("SELECT COUNT(*) FROM tasks WHERE assigned_to = ? AND status NOT IN ('done','cancelled')", [$id]);
+            $out['notice'] = "{$target['name']} is now inactive — cannot log in or get new tasks; history is kept." . ($open ? " $open open task(s) are still with them — use Handover to give them to someone else." : '');
+        }
+        return $out;
+    }
+
+    /** GET /employees/availability?date=Y-m-d — who can't take work that day (inactive / approved leave / absent) */
+    public function availability(): array
+    {
+        $date = (string) ($this->req->query['date'] ?? date('Y-m-d'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $date = date('Y-m-d');
+        return ['date' => $date, 'unavailable' => (object) \App\Services\Availability::unavailable($this->cid, $date)];
     }
 
     /**

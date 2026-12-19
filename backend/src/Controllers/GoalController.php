@@ -74,7 +74,10 @@ final class GoalController extends Controller
         if (isset($d['scope']) && !in_array($d['scope'], ['company', 'department', 'user'], true)) $d['scope'] = 'company';
         if (isset($d['purpose']) && !in_array($d['purpose'], ['improve', 'sales', 'efficiency'], true)) $d['purpose'] = null;
         if (($d['scope'] ?? '') === 'user' && empty($d['owner_id'])) throw HttpError::badRequest('Missing fields: owner_id — choose the person this goal is for');
-        if (!empty($d['owner_id'])) $this->assertSameCompanyUser((int) $d['owner_id']);
+        if (!empty($d['owner_id'])) {
+            $this->assertSameCompanyUser((int) $d['owner_id']);
+            if (!Db::value('SELECT is_active FROM users WHERE id = ?', [(int) $d['owner_id']])) throw HttpError::badRequest('Missing fields: owner_id — this person is inactive; choose an active employee');
+        }
         if (($d['scope'] ?? '') === 'user' && !empty($d['owner_id']) && empty($d['department_id'])) {
             $d['department_id'] = Db::value('SELECT department_id FROM users WHERE id = ?', [(int) $d['owner_id']]) ?: null;
         }

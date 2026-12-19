@@ -1,6 +1,6 @@
 import { dmy } from '../format';
 import { DateInput } from '../dateinput';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useApi } from '../hooks';
@@ -29,7 +29,7 @@ function F({ label, error, children, id }: { label: string; error?: string; chil
 const ord = (n: number) => n + ([11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
 
 /** "Delegate a task" drawer — template, voice note, checklist with owners, attachments, multiple assignees, repeat, proof. */
-export default function TaskForm({ onClose, onSaved, task }: { onClose: () => void; onSaved: () => void; task?: any }) {
+export default function TaskForm({ onClose, onSaved, task, templateId }: { onClose: () => void; onSaved: () => void; task?: any; templateId?: number | string }) {
   const { me } = useAuth();
   const people = useApi<any[]>('/employees');
   const depts = useApi<any[]>('/departments');
@@ -88,6 +88,14 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
   // default due window from settings (4 h unless changed)
   useEffect(() => { if (!dueTouched && defaults.data) setF((s) => ({ ...s, due_at: plusHours(defaults.data!.default_due_hours) })); }, [defaults.data]); // eslint-disable-line
 
+  // who can't take work on the task's date (approved leave / absent / inactive)
+  const dueDate = String(f.due_at || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const avail = useApi<{ unavailable: Record<string, string> }>('/employees/availability', { date: dueDate });
+  const offWhy = (id: number | string) => avail.data?.unavailable?.[String(id)];
+  useEffect(() => {
+    const bad = assignees.filter((a) => offWhy(a));
+    if (bad.length) setErrors((e) => ({ ...e, assigned_to: bad.map((a) => `${nameOf(a)}: ${offWhy(a)}`).join(' · ') + ' — choose someone else or change the date' }));
+  }, [avail.data, assignees.join(',')]); // eslint-disable-line
   const visiblePeople = useMemo(() => (people.data ?? []).filter((p) => !f.department_id || String(p.department_id) === f.department_id), [people.data, f.department_id]);
   const otherPeople = useMemo(() => (people.data ?? []).filter((p) => f.department_id && String(p.department_id) !== f.department_id), [people.data, f.department_id]);
   const [showAll, setShowAll] = useState(false);
@@ -97,6 +105,10 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
     if (task) return setAssignees([id]);
     setAssignees((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   };
+
+  // opened from Task rules & templates → "Use"
+  const tplApplied = useRef(false);
+  useEffect(() => { if (templateId && templates.data && !tplApplied.current) { tplApplied.current = true; useTemplate(String(templateId)); } }, [templates.data]); // eslint-disable-line
 
   const useTemplate = (id: string) => {
     const t = templates.data?.find((x) => String(x.id) === id);
@@ -271,9 +283,9 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
         )}
         <div className="people-pick">
           {visiblePeople.map((p) => (
-            <label key={p.id} className={assignees.includes(String(p.id)) ? 'on' : ''}>
-              <input type={task ? 'radio' : 'checkbox'} checked={assignees.includes(String(p.id))} onChange={() => togglePerson(String(p.id))} />
-              {p.name}{p.id === me?.id ? ' (me)' : ''}<small>{p.department_name ?? ''}</small>
+            <label key={p.id} className={`${assignees.includes(String(p.id)) ? 'on' : ''} ${offWhy(p.id) ? 'unavail' : ''}`} title={offWhy(p.id) ?? ''}>
+              <input type={task ? 'radio' : 'checkbox'} disabled={!!offWhy(p.id) && !assignees.includes(String(p.id))} checked={assignees.includes(String(p.id))} onChange={() => togglePerson(String(p.id))} />
+              {p.name}{p.id === me?.id ? ' (me)' : ''}{p.role === 'owner' ? ' · Admin' : p.role === 'manager' ? ' · Manager' : ''}<small>{offWhy(p.id) ? `⛔ ${offWhy(p.id)}` : p.department_name ?? ''}</small>
             </label>
           ))}
           {!visiblePeople.length && <span className="muted">No one in this department</span>}
@@ -283,8 +295,8 @@ export default function TaskForm({ onClose, onSaved, task }: { onClose: () => vo
             <div className="muted" style={{ fontSize: 12.5, margin: '8px 0 4px' }}>People in other departments</div>
             <div className="people-pick">
               {otherPeople.map((p) => (
-                <label key={p.id} className={assignees.includes(String(p.id)) ? 'on' : ''}>
-                  <input type={task ? 'radio' : 'checkbox'} checked={assignees.includes(String(p.id))} onChange={() => {
+                <label key={p.id} className={`${assignees.includes(String(p.id)) ? 'on' : ''} ${offWhy(p.id) ? 'unavail' : ''}`} title={offWhy(p.id) ?? ''}>
+                  <input type={task ? 'radio' : 'checkbox'} disabled={!!offWhy(p.id) && !assignees.includes(String(p.id))} checked={assignees.includes(String(p.id))} onChange={() => {
                     togglePerson(String(p.id));
                     // one person from another department → the task moves to their department
                     if (task && p.department_id) set('department_id', String(p.department_id));

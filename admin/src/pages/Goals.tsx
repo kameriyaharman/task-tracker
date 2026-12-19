@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
+import { useAuth } from '../auth';
 import { inr } from '../format';
 import { Badge, Bar, Drawer, Empty, ErrorBox, Field, Icon, Loading } from '../ui';
 
@@ -13,15 +14,16 @@ export const PURPOSES: [string, string, string][] = [
   ['sales', '💰 Sales', 'Reach a sales number — ₹ sales, dealers, new customers'],
   ['efficiency', '⚡ Efficiency', 'Get more done by a person or department — e.g. sweeper: every floor daily'],
 ];
-const SCOPES: [string, string][] = [['', 'All'], ['company', 'Company'], ['department', 'Department'], ['user', '👤 Individual']];
+const SCOPES: [string, string][] = [['', 'All'], ['mine', '⭐ Mine'], ['company', 'Company'], ['department', 'Department'], ['user', '👤 Individual']];
 const fmt = (v: number, unit?: string) => (unit === '₹' ? inr(v) : `${Math.round(v)}${unit && unit !== '%' ? ` ${unit}` : ''}`);
 
 export default function Goals() {
   const { data, error, reload } = useApi<any[]>('/goals');
   const [edit, setEdit] = useState<any | null>(null);
   const [sc, setSc] = useState('');
+  const { me } = useAuth();
   const [pu, setPu] = useState('');
-  const shown = (data ?? []).filter((g) => (!sc || g.scope === sc) && (!pu || g.purpose === pu));
+  const shown = (data ?? []).filter((g) => (!sc || (sc === 'mine' ? Number(g.owner_id) === Number(me?.id) : g.scope === sc)) && (!pu || g.purpose === pu));
 
   return (
     <>
@@ -34,7 +36,7 @@ export default function Goals() {
         <div style={{ marginTop: 6 }}>Use goals for: {PURPOSES.map(([, l, d]) => <span key={l} title={d}><b>{l}</b> </span>)} — for the whole <b>company</b>, a <b>department</b> or <b>one person</b> (any staff, even the sweeper).</div>
       </div>
       <div className="chips">
-        {SCOPES.map(([k, l]) => <span key={k} className={`chip ${sc === k ? 'on' : ''}`} onClick={() => setSc(k)}>{l}</span>)}
+        {SCOPES.map(([k, l]) => <button type="button" key={k} aria-pressed={sc === k} className={`chip ${sc === k ? 'on' : ''}`} onClick={() => setSc(k)}>{l}</button>)}
         <span style={{ width: 12 }} />
         {[['', 'Any purpose'] as [string, string], ...PURPOSES.map(([k, l]) => [k, l] as [string, string])].map(([k, l]) => <span key={'p' + k} className={`chip ${pu === k ? 'on' : ''}`} onClick={() => setPu(k)}>{l}</span>)}
       </div>
@@ -68,6 +70,7 @@ export default function Goals() {
 function GoalForm({ goal, parents, onClose, onSaved }: { goal: any; parents: any[]; onClose: () => void; onSaved: () => void }) {
   const depts = useApi<any[]>('/departments');
   const people = useApi<any[]>('/employees');
+  const { me } = useAuth();
   const [add, setAdd] = useState('');
   const [pnote, setPnote] = useState('');
   const [f, setF] = useState({
@@ -98,7 +101,7 @@ function GoalForm({ goal, parents, onClose, onSaved }: { goal: any; parents: any
         </Field>
         {f.scope === 'user' ? (
           <Field label="Person *" name="owner_id"><Select value={f.owner_id} onChange={(v) => set('owner_id', v)} placeholder="Choose staff"
-            options={(people.data ?? []).map((p) => ({ id: p.id, name: p.name, sub: [p.designation, p.department_name].filter(Boolean).join(' · ') }))} /></Field>
+            options={(people.data ?? []).map((p) => ({ id: p.id, name: `${p.name}${p.id === me?.id ? ' (me)' : ''}`, sub: [p.role === 'owner' ? 'Admin' : p.role === 'manager' ? 'Manager' : '', p.designation, p.department_name].filter(Boolean).join(' · ') }))} /></Field>
         ) : (
           <Field label="Department"><select value={f.department_id} onChange={(e) => set('department_id', e.target.value)}><option value="">{f.scope === 'company' ? 'All' : 'Choose'}</option>{depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
         )}

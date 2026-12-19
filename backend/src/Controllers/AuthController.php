@@ -20,7 +20,12 @@ final class AuthController extends Controller
     {
         $u = Db::one('SELECT * FROM users WHERE company_id = ? AND mobile = ? AND is_active = 1',
             [self::companyId(), self::normaliseMobile($mobile)]);
-        if (!$u) throw HttpError::notFound('This mobile number is not registered. Ask your admin to add you.');
+        if (!$u) {
+            if (Db::value('SELECT 1 FROM users WHERE company_id = ? AND mobile = ? AND is_active = 0', [self::companyId(), self::normaliseMobile($mobile)])) {
+                throw HttpError::forbidden('Your account is inactive. Please contact the admin.');
+            }
+            throw HttpError::notFound('This mobile number is not registered. Ask your admin to add you.');
+        }
         return $u;
     }
 
@@ -93,6 +98,9 @@ final class AuthController extends Controller
             'SELECT * FROM users WHERE company_id = ? AND (email = ? OR mobile = ?) AND is_active = 1',
             [self::companyId(), $login, self::normaliseMobile($login)]
         );
+        if (!$u && Db::value('SELECT 1 FROM users WHERE company_id = ? AND (email = ? OR mobile = ?) AND is_active = 0', [self::companyId(), $login, self::normaliseMobile($login)])) {
+            throw HttpError::forbidden('This account is inactive. Ask the boss to make it active again (Employees → Status).');
+        }
         if (!$u) throw HttpError::unauthorized('This mobile number / email is not registered. Ask the admin to add you in Employees.');
         if (!$u['password_hash']) throw HttpError::unauthorized('No password is set for this user. Staff log in on the Android app (keshavkunj.com/app) with mobile no. + PIN — or ask the admin to set a password for this page.');
         if (!password_verify($in['password'], $u['password_hash'])) {

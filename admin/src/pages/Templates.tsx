@@ -1,3 +1,4 @@
+import TaskForm from './TaskForm';
 import { useState } from 'react';
 import { api } from '../api';
 import { Topbar } from '../Layout';
@@ -7,6 +8,7 @@ import { Drawer, Empty, ErrorBox, Field, Icon, Loading, Pri } from '../ui';
 /** Standard tasks with a short code — pick one in "New task" to fill everything in one tap. */
 export default function Templates() {
   const { data, error, reload } = useApi<any[]>('/task-templates');
+  const [use, setUse] = useState<number | null>(null);
   const [edit, setEdit] = useState<any | null>(null);
 
   return (
@@ -24,7 +26,9 @@ export default function Templates() {
                   <tr key={t.id} className="click" onClick={() => setEdit(t)}>
                     <td><b>{t.code}</b></td><td>{t.title}</td><td>{t.department_name ?? '—'}</td><td><Pri p={t.priority} /></td>
                     <td>{t.checklist.length || '—'}</td><td>{t.proof_type ?? '—'}</td><td>{t.due_hours ? `${t.due_hours} h` : 'default'}</td>
-                    <td><button className="link" onClick={(e) => { e.stopPropagation(); confirm(`Delete template ${t.code}?`) && api(`/task-templates/${t.id}`, { method: 'DELETE' }).then(reload); }}>Delete</button></td>
+                    <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={(e) => { e.stopPropagation(); setUse(t.id); }}>Use</button>{' '}
+                      <button className="link" onClick={(e) => { e.stopPropagation(); setEdit(t); }}>Edit</button>{' · '}
+                      <button className="link" onClick={(e) => { e.stopPropagation(); confirm(`Delete template ${t.code}?`) && api(`/task-templates/${t.id}`, { method: 'DELETE' }).then(reload); }}>Delete</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -33,6 +37,7 @@ export default function Templates() {
         </div>
       )}
       {edit && <TemplateForm t={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {use && <TaskForm templateId={use} onClose={() => setUse(null)} onSaved={() => { setUse(null); alert('Task created from the template'); }} />}
     </>
   );
 }

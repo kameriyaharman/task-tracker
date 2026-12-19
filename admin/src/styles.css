@@ -503,3 +503,8 @@ tr.urgent-row .tl-title, .bcard.urgent-row .tl-title { color: #fff !important; }
 
 button.chip { font-family: inherit; color: inherit; line-height: inherit; }
 .chip:focus-visible, button.chip:focus-visible { outline: 3px solid #C9963F; outline-offset: 2px; }
+.people-pick label.unavail { opacity: .55; } .people-pick label.unavail small { color: #c62828; }
+.status-toggle { border: 1px solid #d6c9b6; background: #f3efe9; color: #6b5a45; border-radius: 999px; padding: 3px 12px 3px 22px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; position: relative; }
+.status-toggle::before { content: ''; position: absolute; left: 8px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #b0a08a; }
+.status-toggle.on { background: #e8f5e9; border-color: #a5d6a7; color: #2e7d32; } .status-toggle.on::before { background: #2e7d32; }
+.status-toggle:focus-visible { outline: 3px solid #C9963F; outline-offset: 2px; }

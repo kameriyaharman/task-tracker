@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Topbar } from '../Layout';
 import { useApi } from '../hooks';
+import { useAuth } from '../auth';
 import { dueLabel, parseDate, toLocalInput } from '../format';
 import { Empty, ErrorBox, Icon, Loading, Person, Pri, TaskStatus } from '../ui';
 import TaskForm from './TaskForm';
@@ -16,6 +17,7 @@ export default function Tasks() {
   const [dept, setDept] = useState('');
   const [pri, setPri] = useState('');
   const [q, setQ] = useState(params.get('q') ?? '');
+  const { me } = useAuth();
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [month, setMonth] = useState(() => { const d = new Date(); d.setDate(1); return d; });
@@ -26,8 +28,9 @@ export default function Tasks() {
     const to = new Date(from); to.setDate(from.getDate() + 42);
     return { from: toLocalInput(from).slice(0, 10), to: toLocalInput(to).slice(0, 10) };
   }, [month]);
+  const [whose, setWhose] = useState<'' | 'me' | 'by_me'>('');
   const { data, error, loading, reload } = useApi<any>('/tasks', {
-    scope: 'team', filter: view === 'calendar' ? 'all' : filter, department_id: dept, priority: pri, q, per_page: view === 'list' ? 100 : 200,
+    scope: whose === 'by_me' ? 'by_me' : 'team', assigned_to: whose === 'me' ? me?.id : '', filter: view === 'calendar' ? 'all' : filter, department_id: dept, priority: pri, q, per_page: view === 'list' ? 100 : 200,
     ...(view === 'calendar' ? calRange : {}),
   });
   const items: any[] = data?.items ?? [];
@@ -41,6 +44,9 @@ export default function Tasks() {
         <input className="input" type="search" value={q} placeholder="🔍 Search tasks — title, person, checklist…" onChange={(e) => { setQ(e.target.value); setParams(e.target.value ? { q: e.target.value } : {}); }} />
         <select className="input" value={pri} onChange={(e) => setPri(e.target.value)}>
           <option value="">Any priority</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+        </select>
+        <select className="input" value={whose} onChange={(e) => setWhose(e.target.value as any)} aria-label="Whose tasks">
+          <option value="">Everyone's tasks</option><option value="me">Assigned to me</option><option value="by_me">Given by me</option>
         </select>
       </div>
       <div className="chips">

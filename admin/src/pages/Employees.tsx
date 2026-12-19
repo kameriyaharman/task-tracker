@@ -13,8 +13,17 @@ import { useMeta } from '../erp/common';
 export default function Employees() {
   const { me } = useAuth();
   const [q, setQ] = useState('');
-  const [inactive, setInactive] = useState(false);
-  const { data, error, reload } = useApi<any[]>('/employees', { q, include_inactive: inactive ? 1 : '' });
+  const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active');
+  const { data: raw, error, reload } = useApi<any[]>('/employees', { q, include_inactive: status === 'active' ? '' : 1 });
+  const data = raw?.filter((u) => status === 'all' || (status === 'inactive' ? !+u.is_active : !!+u.is_active));
+  const today = new Date().toISOString().slice(0, 10);
+  const avail = useApi<{ unavailable: Record<string, string> }>('/employees/availability', { date: today });
+  const toggleActive = async (u: any) => {
+    const on = !+u.is_active;
+    if (!confirm(on ? `Make ${u.name} active again? They can log in and get tasks.` : `Make ${u.name} inactive?\n\nThey will not be able to log in and cannot be given new tasks or targets. Their old tasks, attendance and history stay.`)) return;
+    try { const r = await api<any>(`/employees/${u.id}`, { method: 'PATCH', body: { is_active: on ? 1 : 0 } }); reload(); if (r?.notice) alert(r.notice); }
+    catch (e) { alert((e as Error).message); }
+  };
   const depts = useApi<any[]>('/departments');
   const [edit, setEdit] = useState<any | null>(null);
   const [params, setParams] = useSearchParams();
@@ -32,7 +41,9 @@ export default function Employees() {
         action={<button className="btn" onClick={() => setEdit({})}><Icon name="plus" /> Add employee</button>} />
       <ErrorBox msg={error} />
       <div className="chips">
-        <label className="check" style={{ margin: 0 }}><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Show inactive</label>
+        {([['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']] as const).map(([k, l]) => (
+          <button type="button" key={k} className={`chip ${status === k ? 'on' : ''}`} aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>
+        ))}
         <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={() => setPins(true)}>🔑 App login PINs</button>
         {me?.role === 'owner' && <button className="btn ghost sm" onClick={() => setDeptForm(true)}>Departments</button>}
       </div>
@@ -50,6 +61,8 @@ export default function Employees() {
                 {u.erp_role_name && <span className="badge">{u.erp_role_name}</span>}
                 {+u.location_consent ? <Badge s="present">📍 Shared</Badge> : null}
                 {+u.has_pin ? <span className="badge">🔑 PIN set</span> : <span className="badge" style={{ color: '#c0392b' }}>No app PIN</span>}
+                {avail.data?.unavailable?.[u.id] && +u.is_active ? <span className="badge" style={{ color: '#c62828' }}>⛔ {avail.data.unavailable[u.id]} today</span> : null}
+                <button className={`status-toggle ${+u.is_active ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); void toggleActive(u); }}>{+u.is_active ? 'Active' : 'Inactive'}</button>
               </div>
               {u.manager_name && <small className="muted">Reports to {u.manager_name}</small>}
             </div>
@@ -58,7 +71,7 @@ export default function Employees() {
         <div className="card emp-table" style={{ padding: 6 }}>
           {data.length ? (
             <table className="t">
-              <thead><tr><th>Name</th><th>Mobile</th><th>Department</th><th>Reports to</th><th>Role</th><th>Showroom role</th><th>App PIN</th><th>Location</th></tr></thead>
+              <thead><tr><th>Name</th><th>Mobile</th><th>Department</th><th>Reports to</th><th>Role</th><th>Showroom role</th><th>App PIN</th><th>Location</th><th>Today</th><th>Status</th></tr></thead>
               <tbody>
                 {data.map((u) => (
                   <tr key={u.id} className="click" onClick={() => setEdit(u)} style={{ opacity: +u.is_active ? 1 : 0.5 }}>
@@ -70,11 +83,13 @@ export default function Employees() {
                     <td>{u.erp_role_name ?? <span className="muted">—</span>}</td>
                     <td>{+u.has_pin ? '🔑 Set' : <span style={{ color: '#c0392b' }}>Not set</span>}</td>
                     <td>{+u.location_consent ? <Badge s="present">Shared</Badge> : <span className="muted">Off</span>}</td>
+                    <td>{+u.is_active && avail.data?.unavailable?.[u.id] ? <span style={{ color: '#c62828', fontWeight: 600 }}>{avail.data.unavailable[u.id]}</span> : <span className="muted">—</span>}</td>
+                    <td><button className={`status-toggle ${+u.is_active ? 'on' : ''}`} title={+u.is_active ? 'Click to make inactive' : 'Click to make active'} onClick={(e) => { e.stopPropagation(); void toggleActive(u); }}>{+u.is_active ? 'Active' : 'Inactive'}</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          ) : <Empty>No employees</Empty>}
+          ) : <Empty>{status === 'inactive' ? 'No inactive employees' : 'No employees'}</Empty>}
         </div>
         </>
       )}
@@ -97,7 +112,7 @@ function EmployeeForm({ u, people, depts, onClose, onSaved }: { u: any; people: 
     if (!f.pin) delete body.pin;
     else if (!/^\d{4}$/.test(f.pin)) { setErr('App PIN must be 4 digits'); return; }
     try {
-      if (u.id) await api(`/employees/${u.id}`, { method: 'PATCH', body }); else await api('/employees', { body });
+      if (u.id) { const r = await api<any>(`/employees/${u.id}`, { method: 'PATCH', body }); if (r?.notice) alert(r.notice); } else await api('/employees', { body });
       onSaved();
     } catch (e) { setErr((e as Error).message); }
   };
@@ -130,7 +145,7 @@ function EmployeeForm({ u, people, depts, onClose, onSaved }: { u: any; people: 
           {f.pin && <small className="muted">Tell {f.name || 'them'}: mobile {f.mobile} + PIN {f.pin} to log in to the app.</small>}
         </Field>
       </div>
-      {u.id && <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} /> Active (can log in)</label>}
+      {u.id && <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} /> Active — can log in and get tasks (untick = inactive: no login, no new tasks, history kept)</label>}
       <button className="btn" disabled={!f.name || !f.mobile} onClick={save}>Save</button>
       {u.id && <Handover from={u} people={people} />}
     </Drawer>
